@@ -13,5 +13,7 @@
   "NameTaken": "Folder o tej nazwie już istnieje. Wybierz inną nazwę.", "NameEmpty": "Wpisz nazwę gry.",
   "Unknown": "Ta gra nie jest jeszcze obsługiwana: nie rozpoznano jej typu.", "Failed": "Nie udało się:", "Busy": "Poczekaj na zakończenie.",
   "NotSupported": "jeszcze nieobsługiwana",
+  "Uninstall": "Odinstaluj", "Uninstalling": "Odinstalowywanie: {0} ...", "Uninstalled": "Odinstalowano: {0}", "CloseFirst": "Najpierw zamknij grę.",
+  "UninstallAsk": "Odinstalować grę {0}?\n\nJej folder, razem z zapisanymi stanami gry, trafi do Kosza. Obraz płyty pozostanie na miejscu.",
   "NoGames": "Nie ma tu jeszcze gier ani obrazów płyt"
 }

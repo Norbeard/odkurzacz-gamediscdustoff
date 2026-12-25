@@ -4,6 +4,7 @@
   Games are installed next to the Odkurzacz-GameDiscDustoff folder. Supported so far:
     Piklib / BlooMoo (Aidem Media, "Reksio")   -> cnc-ddraw
     Macromedia Director (Disney, "Kubus")      -> Magpie
+    AIDEM's older games (.ann, no Piklib)      -> cnc-ddraw
     Direct3D 8 games                           -> dgVoodoo2
 .EXAMPLE
   .\Install-Game.ps1 -Iso "D:\game.iso" -Name "Reksio i UFO"
@@ -100,11 +101,11 @@ if ($Iso) {
     if (Test-Path -LiteralPath $gameDir) { Write-Host "'$gameDir' already exists: keeping its files, updating settings only." }
     else {
         Write-Host "Extracting to $gameDir ..."
-        $target = if ($layout.Folder) { Join-Path $tools '_extract' } else { $gameDir }
-        $what = if ($layout.Folder) { $layout.Folder } else { '-x!directX' }
-        & $sevenZip x $Iso "-o$target" -y $what | Out-Null
+        $target = if ($layout.Folder -and -not $layout.ExeOnly) { Join-Path $tools '_extract' } else { $gameDir }
+        $what = if ($layout.ExeOnly) { [IO.Path]::Combine($layout.Folder, $layout.Exe) } elseif ($layout.Folder) { $layout.Folder } else { '-x!directX' }
+        & $sevenZip $(if ($layout.ExeOnly) { 'e' } else { 'x' }) $Iso "-o$target" -y $what | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
-        if ($layout.Folder) {
+        if ($target -ne $gameDir) {
             Move-Item -LiteralPath (Join-Path $target $layout.Folder) -Destination $gameDir
             Remove-Item -LiteralPath $target -Recurse -Force
         }

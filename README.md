@@ -11,6 +11,8 @@ You need your own disc image of the game. No games are included.
 3. Double-click `Odkurzacz-GameDiscDustoff.cmd` and choose the folder with your disc images.
 4. Select the game and press **INSTALL**, then **PLAY**. Installing also puts a shortcut on the desktop.
 
+**UNINSTALL** moves a game with its saved games to the Recycle Bin. The disc image is not touched.
+
 The flag in the bottom right corner switches between Polish (the default) and English.
 
 The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
@@ -22,10 +24,11 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 |---|---|---|---|
 | Reksio i Skarb Piratow | Piklib / BlooMoo | cnc-ddraw | |
 | Kubusiowe Przedszkole - Sredniaki | Macromedia Director | Magpie | fixes for black screens and a script error are applied by the installer |
+| Koziolek Matolek idzie do szkoly | AIDEM, before Piklib (.ann) | cnc-ddraw | not tested yet |
 
 Tested on Windows 11. Other games with these engines may work.
 
-`AI` is the best look for most Director games; Piklib games offer `Smooth`, `Sharp`, `Soft` and `Original`;
+`AI` is the best look for most Director games; AIDEM games offer `Smooth`, `Sharp`, `Soft` and `Original`;
 Direct3D 8 games offer `HD` and `Original`.
 
 ## Games on hold
@@ -88,6 +91,7 @@ To take back the fixes of one game:
 | `Odkurzacz-GameDiscDustoff.cmd`, `Launcher.ps1` | the window |
 | `Scan-Disc.ps1` | tells what is on a disc |
 | `Install-Game.ps1` | installs a game or changes its look |
+| `Uninstall-Game.ps1` | removes an installed game |
 | `Setup-Helpers.ps1` | gets the helper programs |
 | `Start-Game.ps1` | what the shortcuts run: mounts the disc, starts the game, cleans up afterwards |
 | `src` | parts of the window and its texts (`src\lang`), picture repair and logging while a Director game runs |

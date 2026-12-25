@@ -152,7 +152,7 @@ $(Get-ScanText $entry.Path)" }
 
 function Set-Busy([bool]$Busy) {
     $script:busy = $Busy
-    foreach ($name in 'Games', 'Browse', 'Look', 'GameName', 'Shortcut', 'Flag') { $ui[$name].IsEnabled = -not $Busy }
+    foreach ($name in 'Games', 'Browse', 'Look', 'GameName', 'Shortcut', 'Uninstall', 'Flag') { $ui[$name].IsEnabled = -not $Busy }
     $ui.Main.IsEnabled = $script:mainAllowed -and -not $Busy
     $ui.Log.IsEnabled = (Test-Path -LiteralPath (Join-Path $root 'logs\launcher.log'))
 }
@@ -163,19 +163,19 @@ function Set-Language([string]$Code) {
     $script:T = Read-Json (Join-Path $root "src\lang\$Code.json")
     $ui.FlagImage.Source = $window.FindResource($(if ($Code -eq 'pl') { 'FlagPl' } else { 'FlagEn' }))
     $ui.LabelImages.Text = $T.Images; $ui.LabelLook.Text = $T.Look; $ui.LabelFixes.Text = $T.Fixes; $ui.LabelName.Text = $T.Name
-    foreach ($name in 'Browse', 'CloseOnPlay', 'OpenFolder', 'Log', 'Shortcut') { $ui[$name].Content = $T.$name }
+    foreach ($name in 'Browse', 'CloseOnPlay', 'OpenFolder', 'Log', 'Shortcut', 'Uninstall') { $ui[$name].Content = $T.$name }
     $ui.Status.Text = if ($script:settings.ImagesFolder) { $T.Ready } else { $T.ChooseFolder }
 }
 
 function Show-Error([string]$Text) {
-    if ($Text -like 'Unknown game type*') { $Text = $T.Unknown } else { $Text = "$($T.Failed)`n`n$Text" }
+    if ($Text -like 'Unknown game type*') { $Text = $T.Unknown } elseif ($Text -like 'Close the game first*') { $Text = $T.CloseFirst } else { $Text = "$($T.Failed)`n`n$Text" }
     [void][Windows.MessageBox]::Show($window, $Text, 'Odkurzacz-GameDiscDustoff', 'OK', 'Warning')
 }
 
-# Runs Install-Game.ps1 in the background, so the window keeps working.
-function Start-Install([hashtable]$Parameters, [string]$Working, [string]$Done, [string]$Keep) {
+# Runs Install-Game.ps1 or Uninstall-Game.ps1 in the background, so the window keeps working.
+function Start-Install([hashtable]$Parameters, [string]$Working, [string]$Done, [string]$Keep, [string]$Script = 'Install-Game.ps1') {
     $script:job = @{ Shell = [powershell]::Create(); Done = $Done; Keep = $Keep }
-    [void]$job.Shell.AddCommand((Join-Path $root 'Install-Game.ps1')).AddParameters($Parameters)
+    [void]$job.Shell.AddCommand((Join-Path $root $Script)).AddParameters($Parameters)
     $ui.Status.Text = $Working; $ui.Progress.Visibility = 'Visible'
     Set-Busy $true
     $job.Handle = $job.Shell.BeginInvoke()
@@ -222,7 +222,7 @@ try {
     $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $root 'src\Launcher.xaml')))
     $ui = @{}
     foreach ($name in 'LabelImages', 'Browse', 'Folder', 'Flag', 'FlagImage', 'Progress', 'Status', 'Games', 'Hint', 'Details', 'CloseOnPlay', 'Main', 'Extras',
-        'OpenFolder', 'Log', 'Shortcut', 'GameTitle', 'RowName', 'LabelName', 'GameName', 'RowLook', 'LabelLook', 'Look', 'LabelDisc', 'Disc', 'RowFixes', 'LabelFixes', 'Fixes') { $ui[$name] = $window.FindName($name) }
+        'OpenFolder', 'Log', 'Shortcut', 'Uninstall', 'GameTitle', 'RowName', 'LabelName', 'GameName', 'RowLook', 'LabelLook', 'Look', 'LabelDisc', 'Disc', 'RowFixes', 'LabelFixes', 'Fixes') { $ui[$name] = $window.FindName($name) }
     $busy = $false; $filling = $false; $mainAllowed = $false; $entry = $null; $job = $null; $play = $null; $images = @(); $scans = @{}
 
     # Window icon: a disc.
@@ -267,6 +267,11 @@ try {
         Start-Install @{ Name = $script:entry.Name; Preset = $ui.Look.SelectedItem.Tag; NoShortcut = $true } $T.Applying $T.Ready $script:entry.Name
     })
     $ui.Shortcut.Add_Click({ Start-Install @{ Name = $script:entry.Name } $T.Shortcut $T.ShortcutDone $script:entry.Name })
+    $ui.Uninstall.Add_Click({
+        $name = $script:entry.Name
+        if ([Windows.MessageBox]::Show($window, ($T.UninstallAsk -f $name), 'Odkurzacz-GameDiscDustoff', 'YesNo', 'Question', 'No') -ne 'Yes') { return }
+        Start-Install @{ Name = $name } ($T.Uninstalling -f $name) ($T.Uninstalled -f $name) '' 'Uninstall-Game.ps1'
+    })
     $ui.OpenFolder.Add_Click({ Start-Process explorer.exe -ArgumentList "`"$($script:entry.Dir)`"" })
     $ui.Log.Add_Click({ Start-Process notepad.exe -ArgumentList "`"$(Join-Path $root 'logs\launcher.log')`"" })
     $ui.CloseOnPlay.IsChecked = [bool]$settings.CloseOnPlay

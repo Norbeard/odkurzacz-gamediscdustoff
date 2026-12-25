@@ -13,5 +13,7 @@
   "NameTaken": "There is already a folder with this name. Choose another name.", "NameEmpty": "Enter a name for the game.",
   "Unknown": "This game is not supported yet: its type was not recognised.", "Failed": "That did not work:", "Busy": "Please wait until this is finished.",
   "NotSupported": "not supported yet",
+  "Uninstall": "Uninstall", "Uninstalling": "Uninstalling {0} ...", "Uninstalled": "{0} was uninstalled.", "CloseFirst": "Close the game first.",
+  "UninstallAsk": "Uninstall {0}?\n\nIts folder, including saved games, goes to the Recycle Bin. The disc image stays where it is.",
   "NoGames": "No games or disc images here yet"
 }
