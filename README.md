@@ -22,13 +22,13 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 
 | Game | Engine | Picture | Notes |
 |---|---|---|---|
-| Reksio i Skarb Piratow | Piklib / BlooMoo | cnc-ddraw | |
+| Reksio i Skarb Piratow | Piklib / BlooMoo | cnc-ddraw | tested with the AI look |
 | Kubusiowe Przedszkole - Sredniaki | Macromedia Director | Magpie | fixes for black screens and a script error are applied by the installer |
-| Koziolek Matolek idzie do szkoly | AIDEM, before Piklib (.ann) | cnc-ddraw | works; the music is copied from the disc with the game |
+| Koziolek Matolek idzie do szkoly | AIDEM, before Piklib (.ann) | cnc-ddraw | works; the music is copied from the disc with the game; tested with the AI look |
 
 Tested on Windows 11. Other games with these engines may work.
 
-`AI` is the best look for most Director games; AIDEM games offer `Smooth`, `Sharp`, `Soft` and `Original`;
+`AI` is the best look: games that use cnc-ddraw stay in a small window, and Magpie enlarges it with a filter that calms the grain of older pictures. Those games also offer `Smooth`, `Sharp`, `Soft` and `Original`. Director games also offer `Smooth`, `Sharp`, `Soft` and `Original`.
 Direct3D 8 games offer `HD` and `Original`.
 
 ## Games on hold

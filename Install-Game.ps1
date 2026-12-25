@@ -52,6 +52,8 @@ function Set-CncDdraw([string]$Dir, [string]$Look) {
     Copy-Item -Path (Join-Path $tools 'helpers\cnc-ddraw\*') -Destination $Dir -Recurse -Force
     # windowed + fullscreen together mean borderless full screen
     $settings = [ordered]@{ windowed = 'true'; fullscreen = 'true'; maintas = 'true'; renderer = 'opengl'; shader = $shaders[$Look]; savesettings = '0' }
+    # A plain window in the game's own size for Magpie, which also takes care of the mouse.
+    if ($Look -eq 'AI') { $settings.fullscreen = 'false'; $settings.border = 'false'; $settings.resizable = 'false'; $settings.devmode = 'true' }
     $iniPath = Join-Path $Dir 'ddraw.ini'
     $ini = [IO.File]::ReadAllText($iniPath)
     foreach ($key in $settings.Keys) {

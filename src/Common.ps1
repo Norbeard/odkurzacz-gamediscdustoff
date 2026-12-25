@@ -3,7 +3,7 @@
 # The looks each helper program offers. The first one is the default.
 $looksOf = @{
     'Magpie'    = 'AI', 'Smooth', 'Sharp', 'Soft', 'Original'
-    'cnc-ddraw' = 'Smooth', 'Sharp', 'Soft', 'Original'
+    'cnc-ddraw' = 'Smooth', 'Sharp', 'Soft', 'Original', 'AI'   # AI: cnc-ddraw makes a small window, Magpie enlarges it
     'dgVoodoo2' = 'HD', 'Original'
 }
 
@@ -18,6 +18,7 @@ $shaders = @{
     Sharp    = 'Shaders\interpolation\fsr.glsl'
     Soft     = 'Shaders\interpolation\catmull-rom-bilinear.glsl'
     Original = 'Shaders\nearest-neighbor.glsl'
+    AI       = 'Shaders\nearest-neighbor.glsl'   # nothing to do: the window has the size of the game's picture
 }
 
 # Old games cannot handle letters like the Polish ones in a folder name.
@@ -34,7 +35,7 @@ function Get-GamePreset($Config, [string]$GameDir) {
     if ($Config.Preset) { return $Config.Preset }
     $ini = Join-Path $GameDir 'ddraw.ini'
     if ((Test-Path -LiteralPath $ini) -and [IO.File]::ReadAllText($ini) -match '(?m)^shader=([^\r\n]*)') {
-        foreach ($look in $shaders.Keys) { if ($shaders[$look] -eq $Matches[1].Trim()) { return $look } }
+        foreach ($look in 'Smooth', 'Sharp', 'Soft', 'Original') { if ($shaders[$look] -eq $Matches[1].Trim()) { return $look } }
     }
     'Smooth'
 }

@@ -14,6 +14,7 @@ function Write-MagpieConfig($Exe, $WindowClass, $Preset) {
     $fit = @{ name = 'Bicubic'; scalingType = 1; scale = @{ x = 1.0; y = 1.0 } }
     $effects = switch ($Preset) {
         'AI'       { @{ name = 'Anime4K\Anime4K_Upscale_GAN_x3_L' }, $fit }
+        'AI16bit'  { @{ name = 'Anime4K\Anime4K_Upscale_Denoise_L' }, $fit }   # the GAN filter makes dots from the grain of 16-bit pictures
         'Smooth'   { @{ name = 'xBRZ\xBRZ_3x' }, $fit }
         'Sharp'    { @{ name = 'Anime4K\Anime4K_Upscale_L' }, $fit }
         'Soft'     { , $fit }
@@ -58,8 +59,8 @@ try {
             Start-Sleep -Milliseconds 250
         }
     }
+    if (($cfg.Scaler -eq 'Magpie' -or $cfg.Preset -eq 'AI') -and (Get-Process Magpie -ErrorAction SilentlyContinue)) { throw 'Magpie is already running. Close it first, then start the game again.' }
     if ($cfg.Scaler -eq 'Magpie') {
-        if (Get-Process Magpie -ErrorAction SilentlyContinue) { throw 'Magpie is already running. Close it first, then start the game again.' }
         Write-MagpieConfig $exe $cfg.WindowClass $cfg.Preset
         $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -PassThru
         Start-Sleep -Seconds 1
@@ -69,11 +70,40 @@ try {
     New-Item -ItemType Directory -Force $logs | Out-Null
     $log = Join-Path $logs 'launcher.log'
     if (Test-Path $log) { Move-Item $log (Join-Path $logs ("launcher-{0:yyyyMMdd-HHmmss}.log" -f (Get-Item $log).LastWriteTime)) -Force }
+    $freed = 0
     if ($cfg.Scaler -ne 'Magpie') {
         $started = Get-Date
         "$(Get-Date -Format s) $Name, $(Get-GameScaler $cfg), preset $(Get-GamePreset $cfg $gameDir)" | Set-Content $log
-        Start-Process -FilePath $exe -WorkingDirectory $gameDir -Wait   # also waits for programs the game starts
-        "$(Get-Date -Format s) game closed" | Add-Content $log
+        if ($cfg.Preset -ne 'AI') { Start-Process -FilePath $exe -WorkingDirectory $gameDir -Wait }   # also waits for programs the game starts
+        else {
+            # cnc-ddraw keeps the game in a small window. Magpie starts when that window is there, because it has to know its name.
+            Add-Type -Path (Join-Path $PSScriptRoot 'src\GameWindow.cs')
+            $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru
+            $current = ''; $seen = ''; $starts = 0; $activations = 0; $freed = 0
+            while (-not $game.WaitForExit(300) -or [GameWindow]::IsRunning($gameDir)) {
+                if ($game.HasExited) { Start-Sleep -Milliseconds 300 }
+                $window = [GameWindow]::Find($gameDir)
+                if (-not $window) { continue }
+                if ($window.Key -eq $current) {
+                    if ($window.FreeMouse()) { if (-not $freed) { "$(Get-Date -Format s) the game held the mouse, released" | Add-Content $log }; $freed++ }
+                    # Magpie only enlarges the active window. Stop as soon as the game has been active once.
+                    if ($activations -lt 20) {
+                        if ($window.IsActive) { $activations = 20; "$(Get-Date -Format s) game is active" | Add-Content $log }
+                        else { $activations++; $window.Activate() }
+                    }
+                    continue
+                }
+                if ($window.Key -ne $seen) { $seen = $window.Key; continue }   # wait until it stays
+                if ($starts -ge 5) { continue }
+                Stop-Magpie $magpie
+                Write-MagpieConfig $window.Path $window.Class 'AI16bit'
+                # Hidden: otherwise its own window sometimes covers the game.
+                $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -WindowStyle Hidden -PassThru
+                $current = $window.Key; $starts++; $activations = 0
+                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started" | Add-Content $log
+            }
+        }
+        "$(Get-Date -Format s) game closed$(if ($freed) { ", mouse released $freed times" })" | Add-Content $log
         # 1000: a program crashed, 1002: it stopped responding.
         foreach ($e in Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1002; StartTime = $started } -ErrorAction SilentlyContinue) {
             if ($e.Message -like "*$gameDir*") { "$($e.TimeCreated.ToString('s')) CRASH: $($e.Message)" | Add-Content $log -Encoding UTF8 }
