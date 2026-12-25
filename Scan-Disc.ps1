@@ -30,7 +30,7 @@ foreach ($line in & $sevenZip l -slt -sccUTF-8 $Iso) {
         $file = $null
     }
 }
-$result = [ordered]@{ Label = $label; Publisher = $null; Engine = $null; Graphics = $null; Scaler = $null; Folder = ''; Exe = $null; ExeOnly = $false; Registry = @() }
+$result = [ordered]@{ Label = $label; Publisher = $null; Engine = $null; Graphics = $null; Scaler = $null; Folder = ''; Exe = $null; Files = @(); Registry = @() }
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('dustoff-' + [guid]::NewGuid().ToString('N'))
 try {
@@ -62,9 +62,10 @@ try {
         $result.Folder = $projector.Dir; $result.Exe = $projector.Name
     }
     elseif ($oldAidem) {
-        # AIDEM before Piklib: the program reads everything else from the disc, so only the EXE is installed.
+        # AIDEM before Piklib: the program reads nearly everything from the disc. Only the music is opened without a path,
+        # from the folder of the game, so the WAV files next to the EXE are installed with it.
         $result.Engine = 'AIDEM (.ann)'; $result.Graphics = 'DirectDraw'; $result.Scaler = 'cnc-ddraw'
-        $result.Folder = $oldAidem.Dir; $result.Exe = $oldAidem.Name; $result.ExeOnly = $true
+        $result.Folder = $oldAidem.Dir; $result.Exe = $oldAidem.Name; $result.Files = @($oldAidem.Path) + @($files | Where-Object { $_.Dir -eq $oldAidem.Dir -and $_.Name -like '*.wav' } | ForEach-Object Path)
     }
     elseif ($d3d8) {
         $result.Engine = 'Direct3D 8'; $result.Graphics = 'Direct3D 8'; $result.Scaler = 'dgVoodoo2'

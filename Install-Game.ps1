@@ -99,18 +99,23 @@ if ($Iso) {
     if (-not $layout.Engine) { throw 'Unknown game type: no engine that this tool knows was found on the disc.' }
 
     if (Test-Path -LiteralPath $gameDir) { Write-Host "'$gameDir' already exists: keeping its files, updating settings only." }
-    else {
-        Write-Host "Extracting to $gameDir ..."
-        $target = if ($layout.Folder -and -not $layout.ExeOnly) { Join-Path $tools '_extract' } else { $gameDir }
-        $what = if ($layout.ExeOnly) { [IO.Path]::Combine($layout.Folder, $layout.Exe) } elseif ($layout.Folder) { $layout.Folder } else { '-x!directX' }
-        & $sevenZip $(if ($layout.ExeOnly) { 'e' } else { 'x' }) $Iso "-o$target" -y $what | Out-Null
+    else { Write-Host "Extracting to $gameDir ..." }
+    if ($layout.Files) {
+        # A few files only. In an existing folder this adds what is missing.
+        & $sevenZip e $Iso "-o$gameDir" -y -aos $layout.Files | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
-        if ($target -ne $gameDir) {
+    }
+    elseif (-not (Test-Path -LiteralPath $gameDir)) {
+        $target = if ($layout.Folder) { Join-Path $tools '_extract' } else { $gameDir }
+        $what = if ($layout.Folder) { $layout.Folder } else { '-x!directX' }
+        & $sevenZip x $Iso "-o$target" -y $what | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
+        if ($layout.Folder) {
             Move-Item -LiteralPath (Join-Path $target $layout.Folder) -Destination $gameDir
             Remove-Item -LiteralPath $target -Recurse -Force
         }
-        Get-ChildItem -LiteralPath $gameDir -Recurse -File | Where-Object IsReadOnly | ForEach-Object { $_.IsReadOnly = $false }
     }
+    Get-ChildItem -LiteralPath $gameDir -Recurse -File | Where-Object IsReadOnly | ForEach-Object { $_.IsReadOnly = $false }
     $cfg = [ordered]@{ Iso = $Iso; Exe = $layout.Exe; Scaler = $layout.Scaler; Preset = $looksOf[$layout.Scaler][0]; Engine = $layout.Engine; Publisher = $layout.Publisher }
     if ($layout.Engine -eq 'Director') { $cfg.WindowClass = $WindowClass }
     if ($layout.Engine -eq 'Piklib') { $cfg.Exe = Find-PiklibExe $gameDir }
