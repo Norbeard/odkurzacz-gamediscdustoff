@@ -1,0 +1,17 @@
+{
+  "Images": "Obrazy płyt:", "Browse": "Wybierz...", "Installed": "ZAINSTALOWANE", "NotInstalled": "NIEZAINSTALOWANE",
+  "Look": "Wygląd:", "Disc": "Płyta:", "Fixes": "Poprawki:", "Name": "Nazwa:", "File": "Plik:",
+  "AI": "AI (najlepszy)", "HD": "HD (najlepszy)", "Smooth": "Gładki", "Sharp": "Ostry", "Soft": "Miękki", "Original": "Oryginalny",
+  "DiscFound": "znaleziona", "DiscMissing": "nie znaleziono - wybierz folder z obrazem",
+  "FixesApplied": "zastosowane", "FixesNone": "niepotrzebne", "FixesOpen": "niezastosowane",
+  "CloseOnPlay": "Zamknij to okno po uruchomieniu gry", "Play": "GRAJ", "Install": "ZAINSTALUJ",
+  "OpenFolder": "Otwórz folder", "Log": "Dziennik", "Shortcut": "Skrót",
+  "Ready": "Gotowe", "ChooseFolder": "Wybierz folder z obrazami płyt.", "ChooseGame": "Wybierz grę z listy po lewej.",
+  "UnpackFirst": "Ten obraz jest spakowany. Najpierw go rozpakuj, potem będzie można go zainstalować.", "Packed": "spakowany",
+  "Installing": "Instalowanie: {0} ...", "Installed1": "Zainstalowano: {0}", "Applying": "Zmiana wyglądu ...",
+  "Playing": "Uruchomiona gra: {0}", "ShortcutDone": "Skrót jest na pulpicie.",
+  "NameTaken": "Folder o tej nazwie już istnieje. Wybierz inną nazwę.", "NameEmpty": "Wpisz nazwę gry.",
+  "Unknown": "Ta gra nie jest jeszcze obsługiwana: nie rozpoznano jej typu.", "Failed": "Nie udało się:", "Busy": "Poczekaj na zakończenie.",
+  "NotSupported": "jeszcze nieobsługiwana",
+  "NoGames": "Nie ma tu jeszcze gier ani obrazów płyt"
+}

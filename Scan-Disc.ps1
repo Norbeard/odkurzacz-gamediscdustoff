@@ -1,0 +1,91 @@
+<#
+.SYNOPSIS
+  Tells what is on a game disc without installing it: publisher, engine, graphics, and how the game would be run.
+  The engine decides which route a game takes. The publisher is only information.
+.EXAMPLE
+  .\Scan-Disc.ps1 -Iso "D:\game.iso"
+#>
+param([Parameter(Mandatory)][string]$Iso)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'src\Common.ps1')
+$sevenZip = Find-SevenZip
+if (-not $sevenZip) { throw '7-Zip is missing. Run Setup-Helpers.ps1 first.' }
+$latin = [Text.Encoding]::GetEncoding(28591)
+
+# The disc label is in the first volume descriptor, sector 16.
+$label = ''
+$stream = [IO.File]::OpenRead($Iso)
+try {
+    $block = New-Object byte[] 2048
+    $stream.Position = 32768
+    if ($stream.Read($block, 0, 2048) -eq 2048 -and $latin.GetString($block, 1, 5) -eq 'CD001') { $label = $latin.GetString($block, 40, 32).Trim(" `0".ToCharArray()) }
+}
+finally { $stream.Close() }
+
+$files = @(); $file = $null
+foreach ($line in & $sevenZip l -slt -sccUTF-8 $Iso) {
+    if ($line -like 'Path = *') { $file = $line.Substring(7) }
+    elseif ($file -and $line -match '^Size = (\d+)') {
+        $files += [pscustomobject]@{ Path = $file; Dir = [string](Split-Path $file); Name = (Split-Path $file -Leaf); Size = [long]$Matches[1] }
+        $file = $null
+    }
+}
+$result = [ordered]@{ Label = $label; Publisher = $null; Engine = $null; Graphics = $null; Scaler = $null; Folder = ''; Exe = $null; Registry = @() }
+
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('dustoff-' + [guid]::NewGuid().ToString('N'))
+try {
+    # Only small loose files are needed. The DirectX and Windows updates on old discs are not part of the game.
+    & $sevenZip x $Iso "-o$temp" -y -r '*.exe' '*.txt' '*.ini' '*.inf' '-xr!directx*' '-xr!support' | Out-Null
+    $programs = @{}
+    foreach ($f in $files | Where-Object { $_.Name -like '*.exe' -and $_.Size -lt 30MB }) {
+        $path = Join-Path $temp $f.Path
+        if (Test-Path -LiteralPath $path) { $programs[$f.Path] = $latin.GetString([IO.File]::ReadAllBytes($path)) }
+    }
+
+    # Engine
+    $movieDirs = @($files | Where-Object { $_.Name -match '\.(dxr|dir)$' } | Select-Object -ExpandProperty Dir -Unique)
+    $projector = $files | Where-Object { $_.Name -like '*.exe' -and $movieDirs -contains $_.Dir } |
+        Sort-Object @{ e = { ($_.Dir -split '\\').Count } }, @{ e = 'Size'; Descending = $true } | Select-Object -First 1
+    $d3d8 = $files | Where-Object { $programs[$_.Path] -match '(?i)\bd3d8\.dll' } | Sort-Object Size -Descending | Select-Object -First 1
+    if ($files | Where-Object { $_.Path -match '^(piklib\d*|bloomoo\w*)\.dll$' }) {
+        $result.Engine = 'Piklib'; $result.Graphics = 'DirectDraw'; $result.Scaler = 'cnc-ddraw'   # the EXE is named in INSTALL.INI
+    }
+    elseif ($projector) {
+        # The shallowest folder with both a movie and an EXE; the projector is its biggest EXE.
+        $result.Engine = 'Director'; $result.Graphics = 'GDI'; $result.Scaler = 'Magpie'
+        $result.Folder = $projector.Dir; $result.Exe = $projector.Name
+    }
+    elseif ($d3d8) {
+        $result.Engine = 'Direct3D 8'; $result.Graphics = 'Direct3D 8'; $result.Scaler = 'dgVoodoo2'
+        $result.Folder = $d3d8.Dir; $result.Exe = $d3d8.Name
+        # Some games are started by a settings program next to them. It contains the name of the real program.
+        $starter = $files | Where-Object { $_.Dir -eq $d3d8.Dir -and $_.Path -ne $d3d8.Path -and $programs[$_.Path] -and $programs[$_.Path].Contains($d3d8.Name) } | Select-Object -First 1
+        if ($starter) { $result.Exe = $starter.Name }
+    }
+    else {
+        # Not supported yet, but say what the biggest program uses.
+        $biggest = $files | Where-Object { $programs[$_.Path] -match '(?i)\b(d3d9|ddraw|opengl32|glide\w*)\.dll' } | Sort-Object Size -Descending | Select-Object -First 1
+        if ($biggest) { $result.Graphics = ([regex]::Match($programs[$biggest.Path], '(?i)\b(d3d9|ddraw|opengl32|glide\w*)\.dll')).Value.ToLower() }
+    }
+
+    # Publisher
+    $texts = @($label) + @(Get-ChildItem -LiteralPath $temp -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.exe' -and $_.Length -lt 1MB } | ForEach-Object { $latin.GetString([IO.File]::ReadAllBytes($_.FullName)) })
+    $all = $texts -join "`n"
+    if ($all -match '(?i)aidem') { $result.Publisher = 'AIDEM Media' }
+    elseif ($all -match '(?i)disney') { $result.Publisher = 'Disney Interactive' }
+    elseif ($result.Exe) { $result.Publisher = (Get-Item -LiteralPath (Join-Path (Join-Path $temp $result.Folder) $result.Exe)).VersionInfo.CompanyName }
+
+    # The setup program of Disney lists the registry entries it writes: KEY1=InstallPath,PATH,SOFTWARE\...
+    # Only those that hold the folder of the game are needed.
+    if ($result.Scaler -eq 'dgVoodoo2') {
+        foreach ($ini in $files | Where-Object Name -eq 'install.ini') {
+            $path = Join-Path $temp $ini.Path
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            foreach ($line in [IO.File]::ReadAllLines($path, $latin)) {
+                if ($line -match '^\s*KEY\d+\s*=\s*([^,]+),PATH,SOFTWARE\\([^,]+)') { $result.Registry += [pscustomobject]@{ Key = $Matches[2].Trim(); Value = $Matches[1].Trim() } }
+            }
+        }
+    }
+}
+finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force } }
+[pscustomobject]$result

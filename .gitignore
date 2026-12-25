@@ -1,0 +1,24 @@
+# downloaded by Setup-Helpers.ps1
+/helpers/
+/_extract/
+# written while playing and testing
+/logs/
+/settings.json
+screenshots/
+*.log
+*.bak
+# games and disc images never belong here
+*.[iI][sS][oO]
+*.[zZ][iI][pP]
+*.7z
+*.rar
+*.gz
+*.img
+*.bin
+*.cue
+*.nrg
+*.mdf
+*.mds
+*.dxr
+*.cxt
+*.original

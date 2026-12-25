@@ -1,0 +1,17 @@
+{
+  "Images": "Disc images:", "Browse": "Browse...", "Installed": "INSTALLED", "NotInstalled": "NOT INSTALLED",
+  "Look": "Look:", "Disc": "Disc:", "Fixes": "Fixes:", "Name": "Name:", "File": "File:",
+  "AI": "AI (best)", "HD": "HD (best)", "Smooth": "Smooth", "Sharp": "Sharp", "Soft": "Soft", "Original": "Original",
+  "DiscFound": "found", "DiscMissing": "not found - choose the folder with the image",
+  "FixesApplied": "applied", "FixesNone": "none needed", "FixesOpen": "not applied",
+  "CloseOnPlay": "Close this window on play", "Play": "PLAY", "Install": "INSTALL",
+  "OpenFolder": "Open folder", "Log": "Log", "Shortcut": "Shortcut",
+  "Ready": "Ready", "ChooseFolder": "Choose the folder with your disc images.", "ChooseGame": "Choose a game on the left.",
+  "UnpackFirst": "This image is packed. Unpack it first, then it can be installed.", "Packed": "packed",
+  "Installing": "Installing {0} ...", "Installed1": "{0} is installed.", "Applying": "Changing the look ...",
+  "Playing": "Playing {0}", "ShortcutDone": "The shortcut is on the desktop.",
+  "NameTaken": "There is already a folder with this name. Choose another name.", "NameEmpty": "Enter a name for the game.",
+  "Unknown": "This game is not supported yet: its type was not recognised.", "Failed": "That did not work:", "Busy": "Please wait until this is finished.",
+  "NotSupported": "not supported yet",
+  "NoGames": "No games or disc images here yet"
+}

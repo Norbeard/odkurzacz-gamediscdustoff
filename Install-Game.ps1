@@ -1,0 +1,149 @@
+<#
+.SYNOPSIS
+  Installs an old game from an ISO and sets up a better picture for it. Scan-Disc.ps1 finds out which kind of game it is. Launcher.ps1 uses this.
+  Games are installed next to the Odkurzacz-GameDiscDustoff folder. Supported so far:
+    Piklib / BlooMoo (Aidem Media, "Reksio")   -> cnc-ddraw
+    Macromedia Director (Disney, "Kubus")      -> Magpie
+    Direct3D 8 games                           -> dgVoodoo2
+.EXAMPLE
+  .\Install-Game.ps1 -Iso "D:\game.iso" -Name "Reksio i UFO"
+.EXAMPLE
+  .\Install-Game.ps1 -Name "Reksio i UFO" -Preset Sharp     # only change the look
+.EXAMPLE
+  .\Install-Game.ps1 -Iso "D:\game.iso" -Name "x" -Detect   # only show what would be done
+#>
+[CmdletBinding()]
+param(
+    [string]$Iso,
+    [string]$Name,
+    [ValidateSet('AI', 'HD', 'Smooth', 'Sharp', 'Soft', 'Original')][string]$Preset,   # see $looksOf in src\Common.ps1
+    [string]$WindowClass = 'ImlWinCls',                                          # Director games only
+    [switch]$Detect,
+    [switch]$NoShortcut
+)
+$ErrorActionPreference = 'Stop'
+
+$tools    = $PSScriptRoot
+. (Join-Path $tools 'src\Common.ps1')
+
+
+$Name = Get-PlainName $Name
+if (-not $Name) { throw 'Give the game a name with -Name.' }
+$gameDir  = Join-Path (Split-Path $tools) $Name
+$cfgPath  = Join-Path $gameDir 'game.json'
+$sevenZip = & (Join-Path $tools 'Setup-Helpers.ps1')
+
+function Find-PiklibExe([string]$Dir) {
+    $ini = Join-Path $Dir 'INSTALL.INI'
+    if (Test-Path -LiteralPath $ini) {
+        foreach ($line in Get-Content -LiteralPath $ini) {
+            if ($line -match '^\s*programexe_name\s*=\s*(\S.*?)\s*$' -and (Test-Path -LiteralPath (Join-Path $Dir $Matches[1]))) { return $Matches[1] }
+        }
+    }
+    $found = @(Get-ChildItem -LiteralPath $Dir -Filter *.exe -File | Where-Object {
+        [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($_.FullName)) -match '(?i)(piklib\d*|bloomoo\w*)\.dll'
+    })
+    if ($found.Count -eq 1) { return $found[0].Name }
+    throw "Expected one game EXE in '$Dir', found $($found.Count): $($found.Name -join ', ')"
+}
+
+function Set-CncDdraw([string]$Dir, [string]$Look) {
+    Copy-Item -Path (Join-Path $tools 'helpers\cnc-ddraw\*') -Destination $Dir -Recurse -Force
+    # windowed + fullscreen together mean borderless full screen
+    $settings = [ordered]@{ windowed = 'true'; fullscreen = 'true'; maintas = 'true'; renderer = 'opengl'; shader = $shaders[$Look]; savesettings = '0' }
+    $iniPath = Join-Path $Dir 'ddraw.ini'
+    $ini = [IO.File]::ReadAllText($iniPath)
+    foreach ($key in $settings.Keys) {
+        $rx = [regex]"(?m)^$key=[^\r\n]*"   # first match only: the global [ddraw] section
+        if (-not $rx.IsMatch($ini)) { throw "Setting '$key' not found in ddraw.ini" }
+        $ini = $rx.Replace($ini, "$key=$($settings[$key])", 1)
+    }
+    [IO.File]::WriteAllText($iniPath, $ini)
+}
+
+function Set-DgVoodoo([string]$Dir, [string]$Look) {
+    $source = Join-Path $tools 'helpers\dgVoodoo2'
+    Copy-Item -LiteralPath (Join-Path $source 'MS\x86\D3D8.dll') -Destination $Dir -Force
+    # The game keeps its own resolution; dgVoodoo2 draws it with more pixels and keeps the 4:3 shape.
+    $settings = [ordered]@{ ScalingMode = 'stretched_ar'; FullscreenAttributes = 'fake'; dgVoodooWatermark = 'false'; DirectXForceVerticalSync = 'true' }
+    if ($Look -eq 'HD') { $settings.DirectXResolution = 'max'; $settings.DirectXAntialiasing = '4x'; $settings.Filtering = '16' }
+    $ini = [IO.File]::ReadAllText((Join-Path $source 'dgVoodoo.conf'))
+    $directX = $ini.IndexOf('[DirectX]')
+    foreach ($key in $settings.Keys) {
+        # These also exist in the [Glide] section, which comes first.
+        $name = $key -replace '^DirectX', ''
+        $rx = [regex]"(?m)^$name( *)=[^\r\n]*"
+        $from = if ($key -eq $name) { 0 } else { $directX }
+        if (-not $rx.IsMatch($ini, $from)) { throw "Setting '$name' not found in dgVoodoo.conf" }
+        $ini = $rx.Replace($ini, "$name`$1= $($settings[$key])", 1, $from)
+    }
+    [IO.File]::WriteAllText((Join-Path $Dir 'dgVoodoo.conf'), $ini)
+}
+
+# What the game's own setup program would write into the registry. Windows shows old programs these entries
+# as if they were in HKEY_LOCAL_MACHINE, so no administrator rights are needed.
+function Set-GameRegistry($Entries, [string]$Dir) {
+    foreach ($entry in $Entries) {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\VirtualStore\MACHINE\SOFTWARE\WOW6432Node\$($entry.Key)")
+        $key.SetValue($entry.Value, $Dir); $key.Close()
+    }
+}
+
+if ($Iso) {
+    if (-not (Test-Path -LiteralPath $Iso)) { throw "ISO not found: $Iso" }
+    $Iso = (Resolve-Path -LiteralPath $Iso).ProviderPath
+    $layout = & (Join-Path $tools 'Scan-Disc.ps1') -Iso $Iso
+    Write-Host "Detected: $($layout.Engine), disc folder '\$($layout.Folder)', EXE $(if ($layout.Exe) { $layout.Exe } else { '(from INSTALL.INI)' })"
+    if ($Detect) { return $layout }
+    if (-not $layout.Engine) { throw 'Unknown game type: no engine that this tool knows was found on the disc.' }
+
+    if (Test-Path -LiteralPath $gameDir) { Write-Host "'$gameDir' already exists: keeping its files, updating settings only." }
+    else {
+        Write-Host "Extracting to $gameDir ..."
+        $target = if ($layout.Folder) { Join-Path $tools '_extract' } else { $gameDir }
+        $what = if ($layout.Folder) { $layout.Folder } else { '-x!directX' }
+        & $sevenZip x $Iso "-o$target" -y $what | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
+        if ($layout.Folder) {
+            Move-Item -LiteralPath (Join-Path $target $layout.Folder) -Destination $gameDir
+            Remove-Item -LiteralPath $target -Recurse -Force
+        }
+        Get-ChildItem -LiteralPath $gameDir -Recurse -File | Where-Object IsReadOnly | ForEach-Object { $_.IsReadOnly = $false }
+    }
+    $cfg = [ordered]@{ Iso = $Iso; Exe = $layout.Exe; Scaler = $layout.Scaler; Preset = $looksOf[$layout.Scaler][0]; Engine = $layout.Engine; Publisher = $layout.Publisher }
+    if ($layout.Engine -eq 'Director') { $cfg.WindowClass = $WindowClass }
+    if ($layout.Engine -eq 'Piklib') { $cfg.Exe = Find-PiklibExe $gameDir }
+    if ($layout.Registry) { $cfg.Registry = @($layout.Registry) }
+}
+else {
+    if (-not (Test-Path -LiteralPath $cfgPath)) { throw "'$Name' is not installed. Pass -Iso to install it." }
+    $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $cfg | Add-Member Scaler (Get-GameScaler $cfg) -Force
+    $cfg | Add-Member Preset (Get-GamePreset $cfg $gameDir) -Force
+}
+
+if ($Preset) { $cfg.Preset = $Preset }
+if ($looksOf[$cfg.Scaler] -notcontains $cfg.Preset) { throw "This game has no look '$($cfg.Preset)'. Choose one of: $($looksOf[$cfg.Scaler] -join ', ')" }
+if ($cfg.Scaler -eq 'cnc-ddraw') { Set-CncDdraw $gameDir $cfg.Preset }
+if ($cfg.Scaler -eq 'dgVoodoo2') { Set-DgVoodoo $gameDir $cfg.Preset }
+if ($cfg.Registry) { Set-GameRegistry $cfg.Registry $gameDir }
+$cfg | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $cfgPath -Encoding UTF8
+
+# Corrections for single games: each script knows whether it fits.
+foreach ($fix in Get-ChildItem (Join-Path $tools 'fixes') -Filter *.ps1) {
+    if (& $fix.FullName -GameDir $gameDir -Check) {
+        Write-Host "Applying the fixes for $($fix.BaseName) ..."
+        & $fix.FullName -GameDir $gameDir | Write-Host
+    }
+}
+
+if (-not $NoShortcut) {
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "$Name.lnk"))
+    $lnk.TargetPath = "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $tools 'Start-Game.ps1')`" -Name `"$Name`""
+    $lnk.IconLocation = "$(Join-Path $gameDir $cfg.Exe),0"
+    $lnk.WindowStyle = 7
+    $lnk.WorkingDirectory = $gameDir
+    $lnk.Save()
+}
+Write-Host "Ready: $Name  [$($cfg.Scaler), preset $($cfg.Preset)]"
