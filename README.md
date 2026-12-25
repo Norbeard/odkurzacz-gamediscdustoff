@@ -22,7 +22,7 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 |---|---|---|---|
 | Reksio i Skarb Piratow | Piklib / BlooMoo | cnc-ddraw | |
 | Kubusiowe Przedszkole - Sredniaki | Macromedia Director | Magpie | fixes for black screens and a script error are applied by the installer |
-| Zabawa z Kubusiem Puchatkiem | its own, Direct3D 8 | dgVoodoo2 | not tested yet; starts with the game's own settings window |
+| Zabawa z Kubusiem Puchatkiem | its own, Direct3D 8 | dgVoodoo2 | **on hold**: installs and was opened once without a crash, but picture, sound and controls are not checked |
 
 Tested on Windows 11. Other games with these engines may work.
 
@@ -41,11 +41,25 @@ To see what a disc holds without installing it (publisher, engine, graphics):
 ## Adding a new game
 
 1. Scan the disc. The engine decides the route; the publisher is only information.
-2. A known engine uses its route. For a new one, add detection to `Scan-Disc.ps1` and a route to `Install-Game.ps1`.
+2. A known engine uses its route. For a new one, look at the program with `dev\Inspect-Exe.ps1`, then add detection to
+   `Scan-Disc.ps1` and a route to `Install-Game.ps1`.
 3. Install. Fixes for an engine come first, then those for one game in `fixes`. Keep the original files.
 4. Play it and note what looks wrong.
 5. Read the log, fix, and play again until it is good.
 6. Try the other games with the same route again, add the game to the table above, and commit.
+
+### Direct3D 8 games
+
+What Zabawa z Kubusiem Puchatkiem showed, for the next game of this kind:
+
+- `Scan-Disc.ps1` takes the biggest program that uses `d3d8.dll`. If another one next to it mentions its name, that is the
+  game's own settings window, and the game is started through it.
+- `Set-DgVoodoo` in `Install-Game.ps1` sets up the picture. If it is wrong, compare the looks `HD` and `Original` first.
+- A game may refuse to start without a registry entry from its setup program. Disney's setup lists them in `install.ini`
+  under `[REGISTRY KEYS]`; `Set-GameRegistry` writes them without administrator rights. For other publishers, find the name
+  with `dev\Inspect-Exe.ps1`.
+- The data stays on the disc. The game looks for a CD drive with a certain file (here `Datas\INI\Menu.ini`), and the
+  mounted image is enough.
 
 ## When something goes wrong
 
@@ -67,4 +81,4 @@ To take back the fixes of one game:
 | `Start-Game.ps1` | what the shortcuts run: mounts the disc, starts the game, cleans up afterwards |
 | `src` | parts of the window and its texts (`src\lang`), picture repair and logging while a Director game runs |
 | `fixes` | corrections for single games; each keeps the original files |
-| `dev` | tools for examining games that do not work yet |
+| `dev` | tools for examining games that do not work yet; `Inspect-Exe.ps1` reads what a program needs without running it |
