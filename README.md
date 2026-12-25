@@ -22,13 +22,24 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 |---|---|---|---|
 | Reksio i Skarb Piratow | Piklib / BlooMoo | cnc-ddraw | |
 | Kubusiowe Przedszkole - Sredniaki | Macromedia Director | Magpie | fixes for black screens and a script error are applied by the installer |
-| Zabawa z Kubusiem Puchatkiem | its own, Direct3D 8 | dgVoodoo2 | **on hold**: installs and was opened once without a crash, but picture, sound and controls are not checked |
 
 Tested on Windows 11. Other games with these engines may work.
 
 `AI` is the best look for most Director games; Piklib games offer `Smooth`, `Sharp`, `Soft` and `Original`;
 Direct3D 8 games offer `HD` and `Original`.
 
+## Games on hold
+
+These can be installed, but are not playable yet.
+
+### Zabawa z Kubusiem Puchatkiem
+
+Own engine, Direct3D 8, picture through dgVoodoo2 (look `HD`). Tested once, on 25 December 2026.
+
+- Works: installing, the game's settings window, starting, full screen after the videos, the title screen.
+- Open: the opening videos play in a small window in the top left corner instead of full screen.
+- Open: right after the title screen the game stops with a message that there are no saved games. The cause is not known.
+- Not checked: everything after the title screen, and the look `Original`.
 ## Without the window
 
     powershell -ExecutionPolicy Bypass -File .\Install-Game.ps1 -Iso "D:\game.iso" -Name "Game name"
