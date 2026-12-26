@@ -1,12 +1,14 @@
 {
-  "Images": "Disc images:", "Browse": "Browse...", "Installed": "INSTALLED", "NotInstalled": "NOT INSTALLED",
-  "Look": "Look:", "Disc": "Disc:", "Fixes": "Fixes:", "Name": "Name:", "File": "File:",
-  "AI": "AI (best)", "HD": "HD (best)", "Smooth": "Smooth", "Sharp": "Sharp", "Soft": "Soft", "Original": "Original",
+  "Images": "Disc images:", "SteamFolder": "Steam folder:", "Browse": "Browse...", "Refresh": "Refresh", "Installed": "INSTALLED", "NotInstalled": "NOT INSTALLED",
+  "TabDisc": "Disc images", "TabSteam": "Steam",
+  "Look": "Look:", "Disc": "Disc:", "Folder": "Folder:", "Fixes": "Fixes:", "Name": "Name:", "File": "File:", "Steam": "Steam",
+  "AI": "AI (usually best)", "HD": "HD (best)", "SmoothAI": "Smooth-AI", "Smooth": "Smooth", "Sharp": "Sharp", "Soft": "Soft", "Original": "Original",
   "DiscFound": "found", "DiscMissing": "not found - choose the folder with the image",
   "FixesApplied": "applied", "FixesNone": "none needed", "FixesOpen": "not applied",
   "CloseOnPlay": "Close this window on play", "Play": "PLAY", "Install": "INSTALL",
   "OpenFolder": "Open folder", "Log": "Log", "Shortcut": "Shortcut",
-  "Ready": "Ready", "ChooseFolder": "Choose the folder with your disc images.", "ChooseGame": "Choose a game on the left.",
+  "MouseSpeed": "Restore mouse speed", "MouseSpeedDone": "Mouse speed is back to {0}.",
+  "Ready": "Ready", "ChooseFolder": "Choose the folder with your disc images.", "ChooseSteamFolder": "Choose the Steam folder.", "ChooseGame": "Choose a game on the left.",
   "UnpackFirst": "This image is packed. Unpack it first, then it can be installed.", "Packed": "packed",
   "Installing": "Installing {0} ...", "Installed1": "{0} is installed.", "Applying": "Changing the look ...",
   "Playing": "Playing {0}", "ShortcutDone": "The shortcut is on the desktop.",
@@ -15,5 +17,6 @@
   "NotSupported": "not supported yet",
   "Uninstall": "Uninstall", "Uninstalling": "Uninstalling {0} ...", "Uninstalled": "{0} was uninstalled.", "CloseFirst": "Close the game first.",
   "UninstallAsk": "Uninstall {0}?\n\nIts folder, including saved games, goes to the Recycle Bin. The disc image stays where it is.",
-  "NoGames": "No games or disc images here yet"
+  "NoGames": "No games or disc images here yet",
+  "NoSteamGames": "No Steam games that this tool can start were found in this folder"
 }

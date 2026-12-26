@@ -1,0 +1,44 @@
+# Development notes
+
+Notes for later work on this tool. Playing a game does not need this file. The supported games are listed in `README.md`.
+
+## Adding a new game
+
+1. Scan the disc. The engine decides the route; the publisher is only information.
+2. A known engine uses its route. For a new one, look at the program with `dev\Inspect-Exe.ps1`, then add detection to
+   `Scan-Disc.ps1` and a route to `Install-Game.ps1`.
+3. Install. Fixes for an engine come first, then those for one game in `fixes`. Keep the original files.
+4. Play it and note what looks wrong.
+5. Read the log, fix, and play again until it is good.
+6. Try the other games with the same route again, add the game to the table in `README.md`, and commit.
+
+Engine helpers live in `src\He.ps1` and `src\Steam.ps1`. A later game of the same kind should reuse those, not copy them.
+
+### Direct3D 8 games
+
+What one Direct3D 8 game showed, for the next game of this kind:
+
+- `Scan-Disc.ps1` takes the biggest program that uses `d3d8.dll`. If another one next to it mentions its name, that is the
+  game's own settings window, and the game is started through it.
+- `Set-DgVoodoo` in `Install-Game.ps1` sets up the picture. If it is wrong, compare the looks `HD` and `Original` first.
+- A game may refuse to start without a registry entry from its setup program. Disney's setup lists them in `install.ini`
+  under `[REGISTRY KEYS]`; `Set-GameRegistry` writes them without administrator rights. For other publishers, find the name
+  with `dev\Inspect-Exe.ps1`.
+- The data stays on the disc. The game looks for a CD drive with a certain file (here `Datas\INI\Menu.ini`), and the
+  mounted image is enough.
+
+### Humongous games from a disc image
+
+- The `.EXE` on the disc is a 16-bit launcher. The game itself is the `.W32`, drawn with WinG. The installer copies that program over the launcher name.
+- WinG 1.0 refuses to start unless its files sit in the Windows folder. The copy of `WING32.DLL` in the game folder is changed instead, so the Windows folder is left alone.
+- The game reads `hegames.ini` from the Windows folder. Without administrator rights that write lands in the VirtualStore. Saves go to `C:\hegames`.
+- The installer also repairs the palette read on exit, the window size, and the sound output. Sound follows the speakers Windows is using.
+- Some of these games draw each picture pixel as a 2x2 block. Magpie undoes that first, so the look works on the real pixels.
+- A picture no larger than 640 by 400 starts with `Smooth-AI`. A larger picture starts with `AI`.
+
+### Humongous games from Steam
+
+- The window looks in the Steam libraries for a folder that has the Humongous data files and ScummVM. The original program is usually not in that folder.
+- ScummVM is started in a window at the game's own size, with its own settings file left alone. Magpie enlarges that window.
+- A Steam settings value with a space in the path is not written back into the Steam folder. The launch uses a separate settings file.
+- This route starts with `Smooth-AI`, for the same very small pictures. A look chosen later is kept in `steam.json`.

@@ -30,16 +30,23 @@
       <DockPanel>
         <TextBlock x:Name="LabelImages" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0"/>
         <Button x:Name="Browse" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+        <Button x:Name="Refresh" DockPanel.Dock="Right" Margin="10,0,0,0"/>
         <TextBox x:Name="Folder" IsReadOnly="True" Padding="6,5" VerticalContentAlignment="Center" BorderBrush="#C9C2B4" Background="#FBFAF7"/>
       </DockPanel>
     </Border>
     <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DDD6C8" BorderThickness="0,1,0,0" Padding="16,7">
       <DockPanel>
         <Button x:Name="Flag" DockPanel.Dock="Right" Padding="3" ToolTip="Language / J&#x119;zyk"><Image x:Name="FlagImage" Width="24" Height="16" Stretch="Fill"/></Button>
+        <Button x:Name="MouseSpeed" DockPanel.Dock="Right" Margin="10,0,0,0"/>
         <ProgressBar x:Name="Progress" DockPanel.Dock="Right" Width="120" Height="8" Margin="12,0" IsIndeterminate="True" Visibility="Collapsed"/>
         <TextBlock x:Name="Status" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#5B5548"/>
       </DockPanel>
     </Border>
+    <DockPanel>
+      <TabControl x:Name="Tabs" DockPanel.Dock="Top" Margin="8,6,8,0" Background="Transparent" BorderThickness="0" Padding="0">
+        <TabControl.ContentTemplate><DataTemplate><Border Height="0"/></DataTemplate></TabControl.ContentTemplate>
+        <TabItem x:Name="TabDisc"/><TabItem x:Name="TabSteam"/>
+      </TabControl>
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="11*"/><ColumnDefinition Width="10*"/></Grid.ColumnDefinitions>
       <ListBox x:Name="Games" BorderThickness="0,0,1,0" BorderBrush="#DDD6C8" Background="Transparent" Padding="8" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
@@ -67,5 +74,6 @@
         </DockPanel>
       </Grid>
     </Grid>
+    </DockPanel>
   </DockPanel>
 </Window>

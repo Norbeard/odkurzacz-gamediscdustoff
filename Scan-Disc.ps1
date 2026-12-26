@@ -67,6 +67,20 @@ try {
         $result.Engine = 'AIDEM (.ann)'; $result.Graphics = 'DirectDraw'; $result.Scaler = 'cnc-ddraw'
         $result.Folder = $oldAidem.Dir; $result.Exe = $oldAidem.Name; $result.Files = @($oldAidem.Path) + @($files | Where-Object { $_.Dir -eq $oldAidem.Dir -and $_.Name -like '*.wav' } | ForEach-Object Path)
     }
+    elseif ($he = $files | Where-Object { $engine = $_; -not $engine.Dir -and $engine.Name -like '*.w32' -and ($files | Where-Object { -not $_.Dir -and $_.Name -eq ([IO.Path]::GetFileNameWithoutExtension($engine.Name) + '.he0') }) } | Select-Object -First 1) {
+        # Humongous Entertainment: the .EXE is a 16-bit launcher. The game itself is the .W32, drawn with WinG.
+        # Later discs of this author use the same layout. The autorun file names the game when several are present.
+        $autorun = Join-Path $temp 'AUTORUN.INF'
+        if (Test-Path -LiteralPath $autorun) {
+            $named = [regex]::Match([IO.File]::ReadAllText($autorun), '(?im)^game\s*=\s*(\S+\.w32)\s*$')
+            if ($named.Success) { $he = $files | Where-Object { -not $_.Dir -and $_.Name -eq $named.Groups[1].Value } | Select-Object -First 1 }
+        }
+        $base = [IO.Path]::GetFileNameWithoutExtension($he.Name)
+        $result.Engine = 'HE (WinG)'; $result.Graphics = 'WinG'; $result.Scaler = 'Magpie'
+        $result.Exe = "$base.exe"
+        $result.Files = @($files | Where-Object { -not $_.Dir -and $_.Name -like "$base.*" -and $_.Name -notlike '*.EXE' } | ForEach-Object Path)
+        $result.Files += @($files | Where-Object { $_.Path -match '(?i)^(SYSTEM\\POINTER\.DLL|SYSTEM\\WIN95\\WING32\.DLL|SYSTEM\\WING\\(WING\.DLL|WINGDE\.DLL|WINGDIB\.DRV|WINGPAL\.WND))$' } | ForEach-Object Path)
+    }
     elseif ($d3d8) {
         $result.Engine = 'Direct3D 8'; $result.Graphics = 'Direct3D 8'; $result.Scaler = 'dgVoodoo2'
         $result.Folder = $d3d8.Dir; $result.Exe = $d3d8.Name
@@ -84,6 +98,7 @@ try {
     $texts = @($label) + @(Get-ChildItem -LiteralPath $temp -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.exe' -and $_.Length -lt 1MB } | ForEach-Object { $latin.GetString([IO.File]::ReadAllBytes($_.FullName)) })
     $all = $texts -join "`n"
     if ($all -match '(?i)aidem') { $result.Publisher = 'AIDEM Media' }
+    elseif ($all -match '(?i)humongous') { $result.Publisher = 'Humongous Entertainment' }
     elseif ($all -match '(?i)disney') { $result.Publisher = 'Disney Interactive' }
     elseif ($result.Exe) { $result.Publisher = (Get-Item -LiteralPath (Join-Path (Join-Path $temp $result.Folder) $result.Exe)).VersionInfo.CompanyName }
 

@@ -6,6 +6,7 @@
     Macromedia Director (Disney, "Kubus")      -> Magpie
     AIDEM's older games (.ann, no Piklib)      -> cnc-ddraw
     Direct3D 8 games                           -> dgVoodoo2
+    Humongous Entertainment (WinG)             -> Magpie
 .EXAMPLE
   .\Install-Game.ps1 -Iso "D:\game.iso" -Name "Reksio i UFO"
 .EXAMPLE
@@ -17,7 +18,7 @@
 param(
     [string]$Iso,
     [string]$Name,
-    [ValidateSet('AI', 'HD', 'Smooth', 'Sharp', 'Soft', 'Original')][string]$Preset,   # see $looksOf in src\Common.ps1
+    [ValidateSet('AI', 'SmoothAI', 'HD', 'Smooth', 'Sharp', 'Soft', 'Original')][string]$Preset,   # see $looksOf in src\Common.ps1
     [string]$WindowClass = 'ImlWinCls',                                          # Director games only
     [switch]$Detect,
     [switch]$NoShortcut
@@ -121,6 +122,21 @@ if ($Iso) {
     $cfg = [ordered]@{ Iso = $Iso; Exe = $layout.Exe; Scaler = $layout.Scaler; Preset = $looksOf[$layout.Scaler][0]; Engine = $layout.Engine; Publisher = $layout.Publisher }
     if ($layout.Engine -eq 'Director') { $cfg.WindowClass = $WindowClass }
     if ($layout.Engine -eq 'Piklib') { $cfg.Exe = Find-PiklibExe $gameDir }
+    if ($layout.Engine -eq 'HE (WinG)') {
+        # The 16-bit launcher cannot start on this Windows. The .W32 is the 32-bit game, under the name Windows will run.
+        $engine = Get-ChildItem -LiteralPath $gameDir -Filter *.w32 | Select-Object -First 1
+        if (-not $engine) { throw 'The Humongous game program was not found after extracting.' }
+        Copy-Item -LiteralPath $engine.FullName -Destination (Join-Path $gameDir $layout.Exe) -Force
+        $cfg.Project = [IO.Path]::GetFileNameWithoutExtension($layout.Exe)
+        Repair-WinG32 $gameDir
+        Repair-HePalette (Join-Path $gameDir $layout.Exe)
+        Repair-HeWindow (Join-Path $gameDir $layout.Exe)
+        Repair-HeSound (Join-Path $gameDir $layout.Exe)
+        Set-HeGamesIni $gameDir $cfg.Project
+        # The window fix already read the size the game shows. A very small picture starts with Smooth-AI.
+        $picture = Find-HePictureSize ([IO.File]::ReadAllBytes((Join-Path $gameDir $layout.Exe)))
+        $cfg.Preset = Get-SmallPictureLook $picture.Width $picture.Height
+    }
     if ($layout.Registry) { $cfg.Registry = @($layout.Registry) }
 }
 else {

@@ -2,25 +2,29 @@
 .SYNOPSIS
   Mounts the game's ISO, runs the game (with Magpie upscaling if game.json asks for it), and cleans up afterwards.
 #>
-param([Parameter(Mandatory)][string]$Name)
+param([Parameter(Mandatory)][string]$Name, [switch]$Steam)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'src\Common.ps1')
 $magpieDir = Join-Path $PSScriptRoot 'helpers\Magpie'
 $mounted = $false
 $magpie = $null
+$pointerSpeed = 0
 
-function Write-MagpieConfig($Exe, $WindowClass, $Preset) {
+function Write-MagpieConfig($Exe, $WindowClass, $Preset, [switch]$HalfPixels) {
     # scalingType 1 = fit to screen. Effects without it have a fixed factor, so a "fit" step follows them.
     $fit = @{ name = 'Bicubic'; scalingType = 1; scale = @{ x = 1.0; y = 1.0 } }
     $effects = switch ($Preset) {
         'AI'       { @{ name = 'Anime4K\Anime4K_Upscale_GAN_x3_L' }, $fit }
         'AI16bit'  { @{ name = 'Anime4K\Anime4K_Upscale_Denoise_L' }, $fit }   # the GAN filter makes dots from the grain of 16-bit pictures
         'Smooth'   { @{ name = 'xBRZ\xBRZ_3x' }, $fit }
+        'SmoothAI' { @{ name = 'xBRZ\xBRZ_3x' }, @{ name = 'Anime4K\Anime4K_Restore_L' }, $fit }   # Smooth first, then a same-size pass that keeps more of the drawing
         'Sharp'    { @{ name = 'Anime4K\Anime4K_Upscale_L' }, $fit }
         'Soft'     { , $fit }
         'Original' { , @{ name = 'Nearest'; scalingType = 1; scale = @{ x = 1.0; y = 1.0 } } }
         default    { throw "Unknown Magpie preset '$Preset'" }
     }
+    # Some games draw each picture pixel as a 2x2 block. Undo that first, so the look works on the real pixels.
+    if ($HalfPixels) { $effects = @(@{ name = 'Nearest'; scalingType = 0; scale = @{ x = 0.5; y = 0.5 } }) + @($effects) }
     $common = @{ scalingMode = 0; captureMethod = 0; fullscreenInitialToolbarState = 0; adjustCursorSpeed = $true; cursorScaling = 6; cursorInterpolationMode = 1 }
     $config = @{
         language = 'en-us'; showNotifyIcon = $true; autoCheckForUpdates = $false
@@ -36,6 +40,36 @@ function Write-MagpieConfig($Exe, $WindowClass, $Preset) {
     [IO.File]::WriteAllText((Join-Path $dir 'config.json'), ($config | ConvertTo-Json -Depth 8))
 }
 
+function Test-DoubledPicture($Window) {
+    # True when the window is the game's picture drawn at double size: every 2x2 block is one colour.
+    if ($Window.Width -lt 2 -or $Window.Height -lt 2 -or ($Window.Width % 2) -or ($Window.Height % 2)) { return $false }
+    Add-Type -AssemblyName System.Drawing
+    if (-not ('Dustoff.Picture' -as [type])) {
+        Add-Type -Namespace Dustoff -Name Picture -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+'@
+    }
+    $bmp = New-Object Drawing.Bitmap $Window.Width, $Window.Height
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $dc = $g.GetHdc()
+    $printed = [Dustoff.Picture]::PrintWindow($Window.Handle, $dc, 3)
+    $g.ReleaseHdc($dc)
+    $g.Dispose()
+    if (-not $printed) { $bmp.Dispose(); return $false }
+    $colours = @{}
+    $doubled = $true
+    for ($y = 0; $y -lt $bmp.Height -and $doubled; $y += 2) {
+        for ($x = 0; $x -lt $bmp.Width; $x += 2) {
+            $a = $bmp.GetPixel($x, $y)
+            if ($a.ToArgb() -ne $bmp.GetPixel($x + 1, $y).ToArgb() -or $a.ToArgb() -ne $bmp.GetPixel($x, $y + 1).ToArgb() -or $a.ToArgb() -ne $bmp.GetPixel($x + 1, $y + 1).ToArgb()) { $doubled = $false; break }
+            $colours[$a.ToArgb()] = $true
+        }
+    }
+    $bmp.Dispose()
+    # A blank capture is one colour too. The game picture uses many.
+    return $doubled -and $colours.Count -gt 16
+}
+
 function Stop-Magpie($Process) {
     if (-not $Process -or $Process.HasExited) { return }
     Add-Type -Namespace Dustoff -Name Msg -MemberDefinition @'
@@ -47,20 +81,34 @@ function Stop-Magpie($Process) {
     if (-not $Process.WaitForExit(4000)) { $Process.Kill() }
 }
 
+$pointerSpeed = Get-PointerSpeed
+
 try {
-    $gameDir = Join-Path (Split-Path $PSScriptRoot) $Name
-    $cfg = Get-Content -LiteralPath (Join-Path $gameDir 'game.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $found = Find-LaunchGame $Name -Steam:$Steam
+    if (-not $found) { throw "'$Name' is not installed." }
+    $gameDir = $found.Dir
+    $cfg = $found.Config
     $exe = Join-Path $gameDir $cfg.Exe
-    if (-not (Test-Path -LiteralPath $cfg.Iso)) { throw "The game disc image was not found:`n$($cfg.Iso)" }
-    if (-not (Get-DiskImage -ImagePath $cfg.Iso).Attached) {
-        Mount-DiskImage -ImagePath $cfg.Iso | Out-Null
-        $mounted = $true
-        for ($i = 0; $i -lt 20 -and -not (Get-DiskImage -ImagePath $cfg.Iso | Get-Volume -ErrorAction SilentlyContinue).DriveLetter; $i++) {
-            Start-Sleep -Milliseconds 250
+    if ($cfg.Iso) {
+        if (-not (Test-Path -LiteralPath $cfg.Iso)) { throw "The game disc image was not found:`n$($cfg.Iso)" }
+        if (-not (Get-DiskImage -ImagePath $cfg.Iso).Attached) {
+            Mount-DiskImage -ImagePath $cfg.Iso | Out-Null
+            $mounted = $true
+            for ($i = 0; $i -lt 20 -and -not (Get-DiskImage -ImagePath $cfg.Iso | Get-Volume -ErrorAction SilentlyContinue).DriveLetter; $i++) {
+                Start-Sleep -Milliseconds 250
+            }
         }
     }
     if (($cfg.Scaler -eq 'Magpie' -or $cfg.Preset -eq 'AI') -and (Get-Process Magpie -ErrorAction SilentlyContinue)) { throw 'Magpie is already running. Close it first, then start the game again.' }
-    if ($cfg.Scaler -eq 'Magpie') {
+    if ($cfg.Engine -eq 'HE (WinG)') { Repair-WinG32 $gameDir; Repair-HePalette $exe; Repair-HeWindow $exe; Repair-HeSound $exe; Set-HeGamesIni $gameDir $cfg.Project }
+    $steamConfig = $null
+    if ($cfg.Engine -eq 'HE (ScummVM)') {
+        $logsDir = Join-Path $PSScriptRoot 'logs'
+        New-Item -ItemType Directory -Force $logsDir | Out-Null
+        $steamConfig = Join-Path $logsDir 'scummvm.ini'
+        Write-SteamScummConfig $found $steamConfig
+    }
+    if ($cfg.Scaler -eq 'Magpie' -and $cfg.WindowClass) {
         Write-MagpieConfig $exe $cfg.WindowClass $cfg.Preset
         $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -PassThru
         Start-Sleep -Seconds 1
@@ -71,18 +119,24 @@ try {
     $log = Join-Path $logs 'launcher.log'
     if (Test-Path $log) { Move-Item $log (Join-Path $logs ("launcher-{0:yyyyMMdd-HHmmss}.log" -f (Get-Item $log).LastWriteTime)) -Force }
     $freed = 0
-    if ($cfg.Scaler -ne 'Magpie') {
+    if ($cfg.Scaler -ne 'Magpie' -or -not $cfg.WindowClass) {
         $started = Get-Date
         "$(Get-Date -Format s) $Name, $(Get-GameScaler $cfg), preset $(Get-GamePreset $cfg $gameDir)" | Set-Content $log
-        if ($cfg.Preset -ne 'AI') { Start-Process -FilePath $exe -WorkingDirectory $gameDir -Wait }   # also waits for programs the game starts
+        if ($cfg.Preset -ne 'AI' -and $cfg.Scaler -ne 'Magpie') { Start-Process -FilePath $exe -WorkingDirectory $gameDir -Wait }   # also waits for programs the game starts
         else {
             # cnc-ddraw keeps the game in a small window. Magpie starts when that window is there, because it has to know its name.
             Add-Type -Path (Join-Path $PSScriptRoot 'src\GameWindow.cs')
-            $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru
+            if ($steamConfig) {
+                # Paths can contain spaces. ScummVM needs each path in quotes.
+                $arguments = "--config=`"$steamConfig`" --no-fullscreen --gfx-mode=1x --no-filtering --no-aspect-ratio $($cfg.GameId)"
+                $game = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList $arguments -PassThru
+            }
+            else { $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru }
             $current = ''; $seen = ''; $starts = 0; $activations = 0; $freed = 0
+            $minHeight = if ($cfg.Engine -eq 'HE (ScummVM)') { 200 } else { 240 }
             while (-not $game.WaitForExit(300) -or [GameWindow]::IsRunning($gameDir)) {
                 if ($game.HasExited) { Start-Sleep -Milliseconds 300 }
-                $window = [GameWindow]::Find($gameDir)
+                $window = [GameWindow]::Find($gameDir, $minHeight)
                 if (-not $window) { continue }
                 if ($window.Key -eq $current) {
                     if ($window.FreeMouse()) { if (-not $freed) { "$(Get-Date -Format s) the game held the mouse, released" | Add-Content $log }; $freed++ }
@@ -96,11 +150,19 @@ try {
                 if ($window.Key -ne $seen) { $seen = $window.Key; continue }   # wait until it stays
                 if ($starts -ge 5) { continue }
                 Stop-Magpie $magpie
-                Write-MagpieConfig $window.Path $window.Class 'AI16bit'
+                $half = $false
+                if ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') {
+                    # The first painted frame can still be blank. Try a few times before deciding.
+                    for ($try = 0; $try -lt 8 -and -not $half; $try++) {
+                        $half = Test-DoubledPicture $window
+                        if (-not $half) { Start-Sleep -Milliseconds 250 }
+                    }
+                }
+                Write-MagpieConfig $window.Path $window.Class $(if ($cfg.Scaler -eq 'Magpie') { $cfg.Preset } else { 'AI16bit' }) -HalfPixels:$half
                 # Hidden: otherwise its own window sometimes covers the game.
                 $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -WindowStyle Hidden -PassThru
                 $current = $window.Key; $starts++; $activations = 0
-                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started" | Add-Content $log
+                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started$(if ($half) { ', picture pixels doubled' } elseif ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') { ', picture pixels not doubled' })" | Add-Content $log
             }
         }
         "$(Get-Date -Format s) game closed$(if ($freed) { ", mouse released $freed times" })" | Add-Content $log
@@ -178,5 +240,7 @@ catch {
 }
 finally {
     Stop-Magpie $magpie
+    # Magpie lowers the pointer speed while it enlarges the game, and puts it back only if it exits normally.
+    if ($pointerSpeed -ge 1 -and $pointerSpeed -le 20 -and (Get-PointerSpeed) -ne $pointerSpeed) { [Dustoff.Pointer]::Set($pointerSpeed) }
     if ($mounted) { Dismount-DiskImage -ImagePath $cfg.Iso | Out-Null }
 }

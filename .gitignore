@@ -4,6 +4,7 @@
 # written while playing and testing
 /logs/
 /settings.json
+/steam.json
 screenshots/
 *.log
 *.bak

@@ -2,7 +2,7 @@
 
 # The looks each helper program offers. The first one is the default.
 $looksOf = @{
-    'Magpie'    = 'AI', 'Smooth', 'Sharp', 'Soft', 'Original'
+    'Magpie'    = 'AI', 'SmoothAI', 'Smooth', 'Sharp', 'Soft', 'Original'
     'cnc-ddraw' = 'Smooth', 'Sharp', 'Soft', 'Original', 'AI'   # AI: cnc-ddraw makes a small window, Magpie enlarges it
     'dgVoodoo2' = 'HD', 'Original'
 }
@@ -39,3 +39,44 @@ function Get-GamePreset($Config, [string]$GameDir) {
     }
     'Smooth'
 }
+
+# A very small picture, 320 by 200 or the same picture shown at double size, starts with Smooth-AI.
+# A larger picture keeps the usual first look.
+function Get-SmallPictureLook([int]$Width, [int]$Height) {
+    if ($Width -gt 0 -and $Height -gt 0 -and $Width -le 640 -and $Height -le 400) { 'SmoothAI' } else { $looksOf['Magpie'][0] }
+}
+
+# Live pointer speed, 1 to 20. Magpie lowers it while a game is enlarged.
+function Get-PointerSpeed {
+    if (-not ('Dustoff.Pointer' -as [type])) {
+        Add-Type -Namespace Dustoff -Name Pointer -MemberDefinition @'
+[DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, ref int value, uint ini);
+[DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint ini);
+public static int Get() { int value = 0; SystemParametersInfo(0x70, 0, ref value, 0); return value; }
+public static void Set(int value) { SystemParametersInfo(0x71, 0, (IntPtr)value, 0); }
+'@
+    }
+    [Dustoff.Pointer]::Get()
+}
+
+# The pointer speed saved in Windows. The slider is MouseSensitivity; MouseSpeed there is only the precision switch.
+function Get-SavedPointerSpeed {
+    $saved = 10
+    try {
+        $value = [int](Get-ItemProperty -LiteralPath 'HKCU:\Control Panel\Mouse' -ErrorAction Stop).MouseSensitivity
+        if ($value -ge 1 -and $value -le 20) { $saved = $value }
+    } catch { }
+    $saved
+}
+
+# Puts the live pointer speed back to the speed Windows has saved.
+function Restore-PointerSpeed {
+    $saved = Get-SavedPointerSpeed
+    [void](Get-PointerSpeed)
+    if ([Dustoff.Pointer]::Get() -ne $saved) { [Dustoff.Pointer]::Set($saved) }
+    $saved
+}
+
+# Engine helpers, grouped so a later game of the same kind can reuse them.
+. (Join-Path $PSScriptRoot 'He.ps1')
+. (Join-Path $PSScriptRoot 'Steam.ps1')

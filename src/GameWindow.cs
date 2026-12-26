@@ -66,13 +66,16 @@ public class GameWindow
     }
 
     // Windows smaller than 320x240 are message boxes and the like.
-    public static GameWindow Find(string dir)
+    public static GameWindow Find(string dir) { return Find(dir, 240); }
+
+    // Some games draw a 320x200 picture. minHeight lets that window through.
+    public static GameWindow Find(string dir, int minHeight)
     {
         GameWindow best = null;
         EnumWindows((h, l) =>
         {
             RECT r; uint pid;
-            if (!IsWindowVisible(h) || !GetClientRect(h, out r) || r.R < 320 || r.B < 240) return true;
+            if (!IsWindowVisible(h) || !GetClientRect(h, out r) || r.R < 320 || r.B < minHeight) return true;
             if (best != null && r.R * r.B <= best.Width * best.Height) return true;
             GetWindowThreadProcessId(h, out pid);
             string path = PathOf(pid);
