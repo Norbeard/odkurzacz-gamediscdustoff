@@ -25,6 +25,7 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 | Reksio i Skarb Piratow | Piklib / BlooMoo | cnc-ddraw | tested with the AI look |
 | Kubusiowe Przedszkole - Sredniaki | Macromedia Director | Magpie | fixes for black screens and a script error are applied by the installer |
 | Koziolek Matolek idzie do szkoly | AIDEM, before Piklib (.ann) | cnc-ddraw | works; the music is copied from the disc with the game; tested with the AI look |
+| ABC z Reksiem | Piklib | cnc-ddraw | brief test on 26 December 2026: works; tested with the AI look |
 
 Tested on Windows 11. Other games with these engines may work.
 
