@@ -98,3 +98,7 @@ To take back the fixes of one game:
 | `src` | parts of the window and its texts (`src\lang`), picture repair and logging while a Director game runs |
 | `fixes` | corrections for single games; each keeps the original files |
 | `dev` | tools for examining games that do not work yet; `Inspect-Exe.ps1` reads what a program needs without running it |
+
+## License
+
+MIT. See `LICENSE`. The games themselves are not included and keep their own rights.
