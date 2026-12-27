@@ -30,8 +30,9 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 | [My Favorite Monster](https://www.myabandonware.com/game/my-favorite-monster-fvy) | Macromedia Director | Magpie | 16-bit; winevdm runs the original program; the installer sets the 256-colour compatibility |
 | [Koziolek Matolek idzie do szkoly](https://www.myabandonware.com/game/koziolek-matolek-idzie-do-szkoly-saa) | AIDEM, before Piklib (.ann) | cnc-ddraw | works; the music is copied from the disc with the game; tested with the AI look |
 | [ABC z Reksiem](https://archive.org/details/abc-z-reksiem) | Piklib | cnc-ddraw | brief test on 26 December 2026: works; tested with the AI look |
-| [Putt-Putt Goes to the Moon](https://archive.org/details/PUTTMOON) | Humongous Entertainment | Magpie | disc image; saves and sound work, checked in a longer session; starts with Smooth-AI |
+| [Putt-Putt Goes to the Moon](https://archive.org/details/PUTTMOON) | Humongous Entertainment | Magpie | disc image; saves and sound work, checked in a longer session; fades redraw the picture; starts with Smooth-AI |
 | [Putt-Putt Joins the Parade](https://store.steampowered.com/app/283920/PuttPutt_Joins_the_Parade/) | Humongous Entertainment | Magpie | Steam folder; saves and sound work, checked in a longer session; starts with Smooth-AI |
+| [My Disney Kitchen](https://www.myabandonware.com/game/my-disney-kitchen-h13) | DreamFactory 5.0 | Magpie | the installer copies the bootfile next to the program; Magpie enlarges the 640x480 picture |
 
 Tested on Windows 11. Other games with these engines may work.
 

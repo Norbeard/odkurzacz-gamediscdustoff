@@ -107,6 +107,18 @@ try {
         $starter = $files | Where-Object { $_.Dir -eq $d3d8.Dir -and $_.Path -ne $d3d8.Path -and $programs[$_.Path] -and $programs[$_.Path].Contains($d3d8.Name) } | Select-Object -First 1
         if ($starter) { $result.Exe = $starter.Name }
     }
+    elseif ($dream = $files | Where-Object { $_.Name -eq 'bootfile.boot' }) {
+        # DreamFactory 5.0: the runtime is the program that names itself, next to the bootfile or one folder above it.
+        $pick = $files | Where-Object {
+            $exe = $_
+            $programs[$exe.Path] -match 'DreamFactory 5\.0' -and $exe.Name -notmatch '(?i)^(setup|install|autorun)' -and
+            ($dream | Where-Object { $_.Dir -eq $exe.Dir -or (Split-Path $_.Dir) -eq $exe.Dir })
+        } | Sort-Object @{ e = { ($_.Dir -split '\\').Count } }, @{ e = 'Size'; Descending = $true } | Select-Object -First 1
+        if ($pick) {
+            $result.Engine = 'DreamFactory 5.0'; $result.Graphics = 'DirectDraw'; $result.Scaler = 'Magpie'
+            $result.Folder = $pick.Dir; $result.Exe = $pick.Name
+        }
+    }
     else {
         # Not supported yet, but say what the biggest program uses.
         $biggest = $files | Where-Object { $programs[$_.Path] -match '(?i)\b(d3d9|ddraw|opengl32|glide\w*)\.dll' } | Sort-Object Size -Descending | Select-Object -First 1

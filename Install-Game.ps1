@@ -7,6 +7,7 @@
     AIDEM's older games (.ann, no Piklib)      -> cnc-ddraw
     Direct3D 8 games                           -> dgVoodoo2
     Humongous Entertainment (WinG)             -> Magpie
+    DreamFactory 5.0                           -> Magpie
 .EXAMPLE
   .\Install-Game.ps1 -Iso "D:\game.iso" -Name "Reksio i UFO"
 .EXAMPLE
@@ -136,6 +137,7 @@ if ($Iso) {
         Repair-WinG32 $gameDir
         Repair-HePalette (Join-Path $gameDir $layout.Exe)
         Repair-HeWindow (Join-Path $gameDir $layout.Exe)
+        Repair-HeRefresh (Join-Path $gameDir $layout.Exe)
         Repair-HeSound (Join-Path $gameDir $layout.Exe)
         Set-HeGamesIni $gameDir $cfg.Project
         # The window fix already read the size the game shows. A very small picture starts with Smooth-AI.
@@ -143,6 +145,16 @@ if ($Iso) {
         $cfg.Preset = Get-SmallPictureLook $picture.Width $picture.Height
     }
     if ($layout.Registry) { $cfg.Registry = @($layout.Registry) }
+    if ($layout.Engine -eq 'DreamFactory 5.0') {
+        # The runtime looks for the bootfile and its settings next to the program. On the disc they sit in Assets.
+        foreach ($fileName in @('bootfile.boot', [IO.Path]::ChangeExtension($layout.Exe, '.ini'))) {
+            $dest = Join-Path $gameDir $fileName
+            if (Test-Path -LiteralPath $dest) { continue }
+            $src = Get-ChildItem -LiteralPath $gameDir -Recurse -Filter $fileName -File | Where-Object { $_.DirectoryName -ne $gameDir } | Select-Object -First 1
+            if ($src) { Copy-Item -LiteralPath $src.FullName -Destination $dest }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $gameDir 'bootfile.boot'))) { throw 'The DreamFactory bootfile was not found after extracting.' }
+    }
 }
 else {
     if (-not (Test-Path -LiteralPath $cfgPath)) { throw "'$Name' is not installed. Pass -Iso to install it." }

@@ -27,6 +27,18 @@ What My Favorite Monster showed, for the next disc of this kind:
 - Some of these programs open files by a drive letter, here `D:\MONSTER\IPL.DIR`. If that letter is free, PLAY points it at the mounted disc.
 - winevdm prefixes the window class, so Magpie reads the class from the live window. The window belongs to `otvdm.exe`, not to the game folder.
 
+### DreamFactory 5.0
+
+What My Disney Kitchen showed, for the next disc of this kind:
+
+- The program names itself `DreamFactory 5.0`, and the disc has a `bootfile.boot`. The game is the program next to that bootfile, or one folder above it.
+- The runtime looks for `bootfile.boot` and the game's `.ini` next to the program. On the disc they sit in `Assets`, so the installer copies them up.
+- The game asks to run in a small window when the desktop is not 640x480. PLAY answers Yes. The window stays maximized, and the picture is drawn in the middle of the black client. Shrinking the window turns the picture black.
+- DirectDraw wrappers do not work with this game: cnc-ddraw fails the 16/32-bit colour check, and dgVoodoo fails the DirectX check. Magpie enlarges the maximized window. PLAY waits until the game is in front, measures the picture, and Magpie crops the black frame. A window on top of the game makes that measurement too large, and the picture then stays small in a corner.
+- Magpie's crop is measured from the client. The picture sits on the `MDIClient`, above the status bar, so the leftover frame is not the same on every side.
+- The cursor has to stay on the picture. Leaving the small unscaled window shows a scripting error. Magpie keeps the pointer on the enlarged picture.
+- The game keeps the mouse for its own cursor. Releasing that capture stops clicks and keys, so PLAY leaves it alone.
+
 ### Direct3D 8 games
 
 What one Direct3D 8 game showed, for the next game of this kind:
@@ -46,6 +58,7 @@ What one Direct3D 8 game showed, for the next game of this kind:
 - WinG 1.0 refuses to start unless its files sit in the Windows folder. The copy of `WING32.DLL` in the game folder is changed instead, so the Windows folder is left alone.
 - The game reads `hegames.ini` from the Windows folder. Without administrator rights that write lands in the VirtualStore. Saves go to `C:\hegames`.
 - The installer also repairs the palette read on exit, the window size, and the sound output. Sound follows the speakers Windows is using.
+- On a screen with no palette, changing the game palette does not recolour pixels already drawn. The game redraws only when Windows says the palette changed, and that answer is zero here. PLAY draws the picture again after each palette change. Without that, a planet description in Putt-Putt Goes to the Moon leaves dark patches, and a constellation picture stays faint until its animation draws it again.
 - Some of these games draw each picture pixel as a 2x2 block. Magpie undoes that first, so the look works on the real pixels.
 - A picture no larger than 640 by 400 starts with `Smooth-AI`. A larger picture starts with `AI`.
 

@@ -112,7 +112,7 @@ try {
         if ($discRoot) { $discRoot = "${discRoot}:\" }
     }
     if (($cfg.Scaler -eq 'Magpie' -or $cfg.Preset -eq 'AI') -and (Get-Process Magpie -ErrorAction SilentlyContinue)) { throw 'Magpie is already running. Close it first, then start the game again.' }
-    if ($cfg.Engine -eq 'HE (WinG)') { Repair-WinG32 $gameDir; Repair-HePalette $exe; Repair-HeWindow $exe; Repair-HeSound $exe; Set-HeGamesIni $gameDir $cfg.Project }
+    if ($cfg.Engine -eq 'HE (WinG)') { Repair-WinG32 $gameDir; Repair-HePalette $exe; Repair-HeWindow $exe; Repair-HeRefresh $exe; Repair-HeSound $exe; Set-HeGamesIni $gameDir $cfg.Project }
     # 16-bit Windows programs cannot start on 64-bit Windows. winevdm runs the original program.
     $runner = $exe; $runArgs = $null
     $bits = if ($cfg.Bits) { [int]$cfg.Bits } elseif (Test-Path -LiteralPath $exe) { Get-ExeBits $exe } else { $null }
@@ -154,6 +154,12 @@ try {
         else {
             # cnc-ddraw keeps the game in a small window. Magpie starts when that window is there, because it has to know its name.
             Add-Type -Path (Join-Path $PSScriptRoot 'src\GameWindow.cs')
+            $dream = $cfg.Engine -eq 'DreamFactory 5.0'
+            if ($dream) {
+                Add-Type -Namespace Dustoff -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+                [void][Dustoff.Dpi]::SetProcessDPIAware()
+                Add-Type -ReferencedAssemblies System.Drawing -Path (Join-Path $PSScriptRoot 'src\DreamFactory.cs')
+            }
             if ($steamConfig) {
                 # Paths can contain spaces. ScummVM needs each path in quotes.
                 $arguments = "--config=`"$steamConfig`" --no-fullscreen --gfx-mode=1x --no-filtering --no-aspect-ratio $($cfg.GameId)"
@@ -165,10 +171,32 @@ try {
             $minHeight = if ($cfg.Engine -eq 'HE (ScummVM)') { 200 } else { 240 }
             while (-not $game.WaitForExit(300) -or [GameWindow]::IsRunning($gameDir, $helperDir)) {
                 if ($game.HasExited) { Start-Sleep -Milliseconds 300 }
+                # DreamFactory asks to run in a small window. Answer that before Magpie covers the box.
+                if ($dream -and [DreamFactory]::AcceptWindowPrompt($gameDir)) { "$(Get-Date -Format s) answered the 640x480 prompt" | Add-Content $log }
                 $window = [GameWindow]::Find($gameDir, $minHeight, $helperDir)
                 if (-not $window) { continue }
                 if ($window.Key -eq $current) {
-                    if ($window.FreeMouse()) { if (-not $freed) { "$(Get-Date -Format s) the game held the mouse, released" | Add-Content $log }; $freed++ }
+                    # DreamFactory keeps the pointer for its own cursor. Releasing that capture stops clicks and keys.
+                    if (-not $dream -and $window.FreeMouse()) { if (-not $freed) { "$(Get-Date -Format s) the game held the mouse, released" | Add-Content $log }; $freed++ }
+                    # Shrinking a DreamFactory window turns the picture black. Measure again only after Magpie is down,
+                    # because a running Magpie covers the source window.
+                    if ($dream -and -not $window.IsMaximized) {
+                        Stop-Magpie $magpie
+                        $window.Maximize()
+                        Start-Sleep -Milliseconds 200
+                        $window.Activate()
+                        Start-Sleep -Milliseconds 200
+                        $cropText = [DreamFactory]::MeasurePicture($window.Handle)
+                        if ($cropText) {
+                            $parts = $cropText.Split(',')
+                            $crop = @{ Left = [int]$parts[0]; Top = [int]$parts[1]; Right = [int]$parts[2]; Bottom = [int]$parts[3] }
+                            Write-MagpieConfig $window.Path $window.Class $cfg.Preset -Crop $crop -AllowScalingMaximized
+                            $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -WindowStyle Hidden -PassThru
+                            $cropKey = $cropText
+                            "$(Get-Date -Format s) DreamFactory window $($window.Width)x$($window.Height), crop $cropText" | Add-Content $log
+                        }
+                        else { $current = '' }
+                    }
                     # Director 4 can put the stage back after a scene change. Recrop; do not restore or shrink the window.
                     if ($bits -eq 16) {
                         if (-not $window.IsMaximized) { $window.Maximize(); Start-Sleep -Milliseconds 200 }
@@ -191,8 +219,8 @@ try {
                 }
                 if ($window.Key -ne $seen) { $seen = $window.Key; continue }   # wait until it stays
                 if ($starts -ge 5) { continue }
-                if ($bits -eq 16) {
-                    # Leave the maximized window. Restoring or fitting it can freeze a Director 4 fade.
+                if ($bits -eq 16 -or $dream) {
+                    # Leave the maximized window. Restoring it freezes a Director 4 fade, and turns a DreamFactory picture black.
                     if (-not $window.IsMaximized) { $window.Maximize() }
                 }
                 else { $window.Restore() }   # Magpie will not scale a maximized window
@@ -200,6 +228,20 @@ try {
                 $window = [GameWindow]::Find($gameDir, $minHeight, $helperDir)
                 if (-not $window) { continue }
                 if ($bits -eq 16 -and -not $window.MeasureDirector4()) { continue }
+                $dreamCrop = $null
+                if ($dream) {
+                    # Measure only while the game is in front. Another window on top makes the picture look larger.
+                    for ($wait = 0; $wait -lt 20 -and -not $window.IsActive; $wait++) {
+                        $window.Activate()
+                        Start-Sleep -Milliseconds 100
+                    }
+                    if (-not $window.IsActive) { continue }
+                    Start-Sleep -Milliseconds 200
+                    $cropText = [DreamFactory]::MeasurePicture($window.Handle)
+                    if (-not $cropText) { continue }
+                    $parts = $cropText.Split(',')
+                    $dreamCrop = @{ Left = [int]$parts[0]; Top = [int]$parts[1]; Right = [int]$parts[2]; Bottom = [int]$parts[3] }
+                }
                 Stop-Magpie $magpie
                 $half = $false
                 if ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') {
@@ -209,15 +251,16 @@ try {
                         if (-not $half) { Start-Sleep -Milliseconds 250 }
                     }
                 }
-                $crop = if ($bits -eq 16) { @{ Left = $window.CropLeft; Top = $window.CropTop; Right = $window.CropRight; Bottom = $window.CropBottom } } else { $null }
+                $crop = if ($dream) { $dreamCrop } elseif ($bits -eq 16) { @{ Left = $window.CropLeft; Top = $window.CropTop; Right = $window.CropRight; Bottom = $window.CropBottom } } else { $null }
                 # Graphics Capture can stall a 16-bit Director fade. GDI reads the same picture those games draw.
                 $capture = if ($bits -eq 16) { 2 } else { 0 }
-                Write-MagpieConfig $window.Path $window.Class $(if ($cfg.Scaler -eq 'Magpie') { $cfg.Preset } else { 'AI16bit' }) -HalfPixels:$half -Crop $crop -CaptureMethod $capture -AllowScalingMaximized:($bits -eq 16)
+                Write-MagpieConfig $window.Path $window.Class $(if ($cfg.Scaler -eq 'Magpie') { $cfg.Preset } else { 'AI16bit' }) -HalfPixels:$half -Crop $crop -CaptureMethod $capture -AllowScalingMaximized:($bits -eq 16 -or $dream)
                 # Hidden: otherwise its own window sometimes covers the game.
                 $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -WindowStyle Hidden -PassThru
                 $current = $window.Key; $starts++; $activations = 0
                 if ($bits -eq 16) { $cropKey = $window.CropKey }
-                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started$(if ($half) { ', picture pixels doubled' } elseif ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') { ', picture pixels not doubled' })$(if ($bits -eq 16) { ", crop $($window.CropKey)" })" | Add-Content $log
+                if ($dream) { $cropKey = $cropText }
+                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started$(if ($half) { ', picture pixels doubled' } elseif ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') { ', picture pixels not doubled' })$(if ($bits -eq 16) { ", crop $($window.CropKey)" })$(if ($dream) { ", crop $cropText" })" | Add-Content $log
             }
         }
         "$(Get-Date -Format s) game closed$(if ($freed) { ", mouse released $freed times" })" | Add-Content $log

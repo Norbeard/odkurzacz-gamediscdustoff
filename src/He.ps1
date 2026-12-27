@@ -134,6 +134,149 @@ function Repair-HeWindow([string]$Exe) {
     [IO.File]::WriteAllBytes($Exe, $out)
 }
 
+# On a 256-colour screen, changing the palette recolours the picture already on the screen.
+# This screen has no palette, so those pixels stay as they were drawn. The game redraws only when
+# Windows reports that the palette changed, and here that report is zero. A planet description then
+# leaves dark patches, and a constellation picture stays faint until its animation draws it again.
+# After each palette change the picture is drawn again from the game's own buffer.
+function Repair-HeRefresh([string]$Exe) {
+    if (-not (Test-Path -LiteralPath $Exe)) { throw "The game program was not found: $Exe" }
+    $bytes = [IO.File]::ReadAllBytes($Exe)
+    if ($bytes.Length -lt 0x40 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw 'This game program is not a Windows program.' }
+    $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+    $sectionCount = [BitConverter]::ToUInt16($bytes, $pe + 6)
+    $optionalSize = [BitConverter]::ToUInt16($bytes, $pe + 20)
+    $optional = $pe + 24
+    if ([BitConverter]::ToUInt16($bytes, $optional) -ne 0x10B) { throw 'This game program is not a 32-bit Windows program.' }
+    $sectionTable = $optional + $optionalSize
+    $sections = @()
+    $hookAt = -1
+    for ($i = 0; $i -lt $sectionCount; $i++) {
+        $at = $sectionTable + $i * 40
+        $name = [Text.Encoding]::ASCII.GetString($bytes, $at, 8).Trim([char]0)
+        $sections += [pscustomobject]@{
+            Name = $name
+            VirtualSize = [BitConverter]::ToUInt32($bytes, $at + 8)
+            VirtualAddress = [BitConverter]::ToUInt32($bytes, $at + 12)
+            RawSize = [BitConverter]::ToUInt32($bytes, $at + 16)
+            Raw = [BitConverter]::ToUInt32($bytes, $at + 20)
+        }
+        if ($name -eq '.hefix') { $hookAt = $at }
+    }
+    if ($hookAt -lt 0) { throw 'The window fix has to be in the game program before the picture can be drawn again after a palette change.' }
+    $hook = $sections | Where-Object Name -eq '.hefix'
+
+    $callAt = -1
+    for ($i = 0; $i -le $bytes.Length - 16; $i++) {
+        if ($bytes[$i] -ne 0x6A -or $bytes[$i + 1] -ne 0x00 -or $bytes[$i + 2] -ne 0xE8) { continue }
+        if ($bytes[$i + 7] -ne 0x5D -or $bytes[$i + 8] -ne 0x5F -or $bytes[$i + 9] -ne 0x5E -or $bytes[$i + 10] -ne 0x5B) { continue }
+        if ($bytes[$i + 11] -ne 0x83 -or $bytes[$i + 12] -ne 0xC4 -or $bytes[$i + 13] -ne 0x14 -or $bytes[$i + 14] -ne 0xC2 -or $bytes[$i + 15] -ne 0x10) { continue }
+        if ($callAt -ge 0) { throw 'The palette change was found more than once in the game program.' }
+        $callAt = $i + 2
+    }
+    if ($callAt -lt 0) { throw 'This game program does not have the palette change this fix knows.' }
+
+    $imageBase = [BitConverter]::ToUInt32($bytes, $optional + 28)
+    $callRva = Get-HeRva $sections $callAt
+    $target = $imageBase + $callRva + 5 + [BitConverter]::ToInt32($bytes, $callAt + 1)
+    $targetOff = Convert-HeOffset $sections ([uint32]($target - $imageBase))
+    $stubVa = $imageBase + $hook.VirtualAddress + 36
+    if ($bytes[$targetOff] -eq 0xE9) {
+        $dest = $target + 5 + [BitConverter]::ToInt32($bytes, $targetOff + 1)
+        if ($dest -ne $stubVa) { throw 'The palette redraw in the game program is incomplete.' }
+        return
+    }
+    if ($bytes[$targetOff] -ne 0xC2 -or $bytes[$targetOff + 1] -ne 0x04 -or $bytes[$targetOff + 2] -ne 0x00) {
+        throw 'The palette change in the game program does not end in the empty refresh this fix replaces.'
+    }
+
+    $hwnd = 0
+    $getDc = Find-HeImportThunk $bytes $optional $sections 'USER32.dll' 'GetDC'
+    for ($i = 0; $i -le $bytes.Length - 11; $i++) {
+        if ($bytes[$i] -ne 0xA1 -or $bytes[$i + 5] -ne 0x50 -or $bytes[$i + 6] -ne 0xE8) { continue }
+        $from = $imageBase + (Get-HeRva $sections ($i + 6))
+        $dest = $from + 5 + [BitConverter]::ToInt32($bytes, $i + 7)
+        if ($dest -ne $getDc) { continue }
+        $found = [BitConverter]::ToUInt32($bytes, $i + 1)
+        if ($hwnd -ne 0 -and $hwnd -ne $found) { throw 'The game window was found at more than one place in the game program.' }
+        $hwnd = $found
+    }
+    if ($hwnd -eq 0) { throw 'The game window was not found in the game program.' }
+
+    $invalidate = Find-HeImportSlot $bytes $optional $sections 'USER32.dll' 'InvalidateRect'
+    $update = Find-HeImportSlot $bytes $optional $sections 'USER32.dll' 'UpdateWindow'
+    $stub = New-Object byte[] 35
+    $stub[0] = 0xA1
+    [BitConverter]::GetBytes([uint32]$hwnd).CopyTo($stub, 1)
+    $stub[5] = 0x85; $stub[6] = 0xC0
+    $stub[7] = 0x74; $stub[8] = 0x17
+    $stub[9] = 0x6A; $stub[10] = 0x00
+    $stub[11] = 0x6A; $stub[12] = 0x00
+    $stub[13] = 0x50
+    $stub[14] = 0xFF; $stub[15] = 0x15
+    [BitConverter]::GetBytes([uint32]$invalidate).CopyTo($stub, 16)
+    $stub[20] = 0xA1
+    [BitConverter]::GetBytes([uint32]$hwnd).CopyTo($stub, 21)
+    $stub[25] = 0x50
+    $stub[26] = 0xFF; $stub[27] = 0x15
+    [BitConverter]::GetBytes([uint32]$update).CopyTo($stub, 28)
+    $stub[32] = 0xC2; $stub[33] = 0x04; $stub[34] = 0x00
+
+    $rawAt = [int]$hook.Raw + 36
+    if ($hook.RawSize -lt 36 + $stub.Length) { throw 'The game program has no room for the palette redraw.' }
+    for ($i = 0; $i -lt $stub.Length; $i++) {
+        if ($bytes[$rawAt + $i] -ne 0) { throw 'The palette redraw does not fit in the game program.' }
+    }
+    [Array]::Copy($stub, 0, $bytes, $rawAt, $stub.Length)
+    $virtualSize = [Math]::Max([int]$hook.VirtualSize, 36 + $stub.Length)
+    [BitConverter]::GetBytes([uint32]$virtualSize).CopyTo($bytes, $hookAt + 8)
+
+    $rel = [int]($stubVa - ($target + 5))
+    $bytes[$targetOff] = 0xE9
+    [BitConverter]::GetBytes([int]$rel).CopyTo($bytes, $targetOff + 1)
+    [IO.File]::WriteAllBytes($Exe, $bytes)
+}
+
+function Find-HeImportSlot([byte[]]$Bytes, [int]$Optional, $Sections, [string]$Dll, [string]$Function) {
+    $import = Convert-HeOffset $Sections ([BitConverter]::ToUInt32($Bytes, $Optional + 104))
+    $imageBase = [BitConverter]::ToUInt32($Bytes, $Optional + 28)
+    while ($true) {
+        $nameRva = [BitConverter]::ToUInt32($Bytes, $import + 12)
+        $first = [BitConverter]::ToUInt32($Bytes, $import + 16)
+        $lookup = [BitConverter]::ToUInt32($Bytes, $import)
+        if ($nameRva -eq 0 -and $first -eq 0) { break }
+        if ($lookup -eq 0) { $lookup = $first }
+        $dllName = Read-HeAscii $Bytes (Convert-HeOffset $Sections $nameRva)
+        $slot = 0
+        while ($true) {
+            $entry = [BitConverter]::ToUInt32($Bytes, (Convert-HeOffset $Sections ($lookup + $slot)))
+            if ($entry -eq 0) { break }
+            if (($entry -band 0x80000000) -eq 0 -and $dllName -ieq $Dll) {
+                $func = Read-HeAscii $Bytes ((Convert-HeOffset $Sections $entry) + 2)
+                if ($func -eq $Function) { return [uint32]($imageBase + $first + $slot) }
+            }
+            $slot += 4
+        }
+        $import += 20
+    }
+    throw "The game program does not call $Function."
+}
+
+function Find-HeImportThunk([byte[]]$Bytes, [int]$Optional, $Sections, [string]$Dll, [string]$Function) {
+    $iat = Find-HeImportSlot $Bytes $Optional $Sections $Dll $Function
+    $needle = [BitConverter]::GetBytes([uint32]$iat)
+    $found = -1
+    for ($i = 0; $i -le $Bytes.Length - 6; $i++) {
+        if ($Bytes[$i] -eq 0xFF -and $Bytes[$i + 1] -eq 0x25 -and $Bytes[$i + 2] -eq $needle[0] -and $Bytes[$i + 3] -eq $needle[1] -and $Bytes[$i + 4] -eq $needle[2] -and $Bytes[$i + 5] -eq $needle[3]) {
+            if ($found -ge 0) { throw "The $Function call was found more than once in the game program." }
+            $found = $i
+        }
+    }
+    if ($found -lt 0) { throw "The $Function call in the game program was not found." }
+    $imageBase = [BitConverter]::ToUInt32($Bytes, $Optional + 28)
+    $imageBase + (Get-HeRva $Sections $found)
+}
+
 function Get-HeRva($Sections, [int]$Offset) {
     foreach ($section in $Sections) {
         if ($section.Raw -gt 0 -and $Offset -ge $section.Raw -and $Offset -lt ($section.Raw + $section.RawSize)) {
