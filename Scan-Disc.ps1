@@ -12,13 +12,22 @@ $sevenZip = Find-SevenZip
 if (-not $sevenZip) { throw '7-Zip is missing. Run Setup-Helpers.ps1 first.' }
 $latin = [Text.Encoding]::GetEncoding(28591)
 
-# The disc label is in the first volume descriptor, sector 16.
-$label = ''
+function Get-IsoField([byte[]]$Block, [int]$Offset, [int]$Length) {
+    $latin.GetString($Block, $Offset, $Length).Trim(" `0".ToCharArray())
+}
+
+# ISO 9660 primary volume descriptor, sector 16. Publisher and application are often empty on home-burned copies.
+$label = ''; $pvdPublisher = ''; $pvdApplication = ''; $pvdSystem = ''
 $stream = [IO.File]::OpenRead($Iso)
 try {
     $block = New-Object byte[] 2048
     $stream.Position = 32768
-    if ($stream.Read($block, 0, 2048) -eq 2048 -and $latin.GetString($block, 1, 5) -eq 'CD001') { $label = $latin.GetString($block, 40, 32).Trim(" `0".ToCharArray()) }
+    if ($stream.Read($block, 0, 2048) -eq 2048 -and $latin.GetString($block, 1, 5) -eq 'CD001') {
+        $pvdSystem = Get-IsoField $block 8 32
+        $label = Get-IsoField $block 40 32
+        $pvdPublisher = Get-IsoField $block 318 128
+        $pvdApplication = Get-IsoField $block 574 128
+    }
 }
 finally { $stream.Close() }
 
@@ -30,12 +39,12 @@ foreach ($line in & $sevenZip l -slt -sccUTF-8 $Iso) {
         $file = $null
     }
 }
-$result = [ordered]@{ Label = $label; Publisher = $null; Engine = $null; Graphics = $null; Scaler = $null; Folder = ''; Exe = $null; Files = @(); Registry = @() }
+$result = [ordered]@{ Label = $label; Publisher = $null; Engine = $null; Graphics = $null; Scaler = $null; Folder = ''; Exe = $null; Files = @(); Registry = @(); Bits = $null }
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('dustoff-' + [guid]::NewGuid().ToString('N'))
 try {
-    # Only small loose files are needed. The DirectX and Windows updates on old discs are not part of the game.
-    & $sevenZip x $Iso "-o$temp" -y -r '*.exe' '*.txt' '*.ini' '*.inf' '-xr!directx*' '-xr!support' | Out-Null
+    # Small loose files, plus the Director movies that often hold the publisher and the opening credits.
+    & $sevenZip x $Iso "-o$temp" -y -r '*.exe' '*.txt' '*.ini' '*.inf' '*.wri' 'IPL.DIR' 'SHARED.DIR' 'OPMOV.DIR' 'INTRO.DIR' '-xr!directx*' '-xr!support' | Out-Null
     $programs = @{}
     foreach ($f in $files | Where-Object { $_.Name -like '*.exe' -and $_.Size -lt 30MB }) {
         $path = Join-Path $temp $f.Path
@@ -46,6 +55,14 @@ try {
     $movieDirs = @($files | Where-Object { $_.Name -match '\.(dxr|dir)$' } | Select-Object -ExpandProperty Dir -Unique)
     $projector = $files | Where-Object { $_.Name -like '*.exe' -and $movieDirs -contains $_.Dir } |
         Sort-Object @{ e = { ($_.Dir -split '\\').Count } }, @{ e = 'Size'; Descending = $true } | Select-Object -First 1
+    # A Director disc can keep the movies in a subfolder and the projector next to LINGO.INI or FONTMAP.TXT.
+    if (-not $projector) {
+        $directorHint = $files | Where-Object { $_.Name -match '^(LINGO\.INI|FONTMAP\.TXT)$' } | Select-Object -First 1
+        if ($directorHint) {
+            $projector = $files | Where-Object { $_.Name -like '*.exe' -and $_.Dir -eq $directorHint.Dir -and $_.Name -notlike 'INSTALL*' -and $_.Name -notlike 'SETUP*' } |
+                Sort-Object Size -Descending | Select-Object -First 1
+        }
+    }
     $d3d8 = $files | Where-Object { $programs[$_.Path] -match '(?i)\bd3d8\.dll' } | Sort-Object Size -Descending | Select-Object -First 1
     # AIDEM's older games: loose .ann animations and a DirectDraw program. Other programs may be on the disc too (demos,
     # other versions): the game is the one that the autorun and setup programs name.
@@ -60,6 +77,8 @@ try {
         # The shallowest folder with both a movie and an EXE; the projector is its biggest EXE.
         $result.Engine = 'Director'; $result.Graphics = 'GDI'; $result.Scaler = 'Magpie'
         $result.Folder = $projector.Dir; $result.Exe = $projector.Name
+        $exePath = Join-Path $temp $projector.Path
+        if (Test-Path -LiteralPath $exePath) { $result.Bits = Get-ExeBits $exePath }
     }
     elseif ($oldAidem) {
         # AIDEM before Piklib: the program reads nearly everything from the disc. Only the music is opened without a path,
@@ -94,13 +113,23 @@ try {
         if ($biggest) { $result.Graphics = ([regex]::Match($programs[$biggest.Path], '(?i)\b(d3d9|ddraw|opengl32|glide\w*)\.dll')).Value.ToLower() }
     }
 
-    # Publisher
-    $texts = @($label) + @(Get-ChildItem -LiteralPath $temp -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.exe' -and $_.Length -lt 1MB } | ForEach-Object { $latin.GetString([IO.File]::ReadAllBytes($_.FullName)) })
+    # Publisher: disc texts first, then the ISO 9660 publisher field. Macromedia is the Director maker, not the game publisher.
+    $texts = @($label, $pvdPublisher, $pvdApplication, $pvdSystem) + @(
+        Get-ChildItem -LiteralPath $temp -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -lt 4MB } |
+            ForEach-Object { $latin.GetString([IO.File]::ReadAllBytes($_.FullName)) }
+    )
     $all = $texts -join "`n"
-    if ($all -match '(?i)aidem') { $result.Publisher = 'AIDEM Media' }
+    if ($all -match '(?i)simon\s*(and|&)\s*schuster') { $result.Publisher = 'Simon & Schuster Interactive' }
+    elseif ($all -match '(?i)aidem') { $result.Publisher = 'AIDEM Media' }
     elseif ($all -match '(?i)humongous') { $result.Publisher = 'Humongous Entertainment' }
     elseif ($all -match '(?i)disney') { $result.Publisher = 'Disney Interactive' }
-    elseif ($result.Exe) { $result.Publisher = (Get-Item -LiteralPath (Join-Path (Join-Path $temp $result.Folder) $result.Exe)).VersionInfo.CompanyName }
+    elseif ($all -match '(?i)cute company') { $result.Publisher = 'The Cute Company' }
+    elseif ($pvdPublisher -and $pvdPublisher -notmatch '(?i)nero| Roxio|burn|iso.?9660|easy-cd|cequadrat') { $result.Publisher = $pvdPublisher }
+    elseif ($result.Exe) {
+        $company = (Get-Item -LiteralPath (Join-Path (Join-Path $temp $result.Folder) $result.Exe)).VersionInfo.CompanyName
+        if ($company -and $company -notmatch '(?i)macromedia') { $result.Publisher = $company }
+    }
 
     # The setup program of Disney lists the registry entries it writes: KEY1=InstallPath,PATH,SOFTWARE\...
     # Only those that hold the folder of the game are needed.

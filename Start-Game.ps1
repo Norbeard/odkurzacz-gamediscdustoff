@@ -9,8 +9,9 @@ $magpieDir = Join-Path $PSScriptRoot 'helpers\Magpie'
 $mounted = $false
 $magpie = $null
 $pointerSpeed = 0
+$mappedDrives = @()
 
-function Write-MagpieConfig($Exe, $WindowClass, $Preset, [switch]$HalfPixels) {
+function Write-MagpieConfig($Exe, $WindowClass, $Preset, [switch]$HalfPixels, $Crop, [int]$CaptureMethod = 0, [switch]$AllowScalingMaximized) {
     # scalingType 1 = fit to screen. Effects without it have a fixed factor, so a "fit" step follows them.
     $fit = @{ name = 'Bicubic'; scalingType = 1; scale = @{ x = 1.0; y = 1.0 } }
     $effects = switch ($Preset) {
@@ -25,15 +26,23 @@ function Write-MagpieConfig($Exe, $WindowClass, $Preset, [switch]$HalfPixels) {
     }
     # Some games draw each picture pixel as a 2x2 block. Undo that first, so the look works on the real pixels.
     if ($HalfPixels) { $effects = @(@{ name = 'Nearest'; scalingType = 0; scale = @{ x = 0.5; y = 0.5 } }) + @($effects) }
-    $common = @{ scalingMode = 0; captureMethod = 0; fullscreenInitialToolbarState = 0; adjustCursorSpeed = $true; cursorScaling = 6; cursorInterpolationMode = 1 }
+    $common = @{ scalingMode = 0; captureMethod = $CaptureMethod; fullscreenInitialToolbarState = 0; adjustCursorSpeed = $true; cursorScaling = 6; cursorInterpolationMode = 1 }
+    $gameProfile = $common + @{ name = 'Game'; packaged = $false; pathRule = $Exe; classNameRule = $WindowClass; autoScale = 1; launcherPath = ''; launchParameters = '' }
+    # Director 4 leaves a white frame around the 512x384 stage. Magpie enlarges only the stage.
+    if ($Crop -and ($Crop.Left -or $Crop.Top -or $Crop.Right -or $Crop.Bottom)) {
+        $gameProfile.croppingEnabled = $true
+        $gameProfile.cropping = @{ left = [double]$Crop.Left; top = [double]$Crop.Top; right = [double]$Crop.Right; bottom = [double]$Crop.Bottom }
+    }
     $config = @{
         language = 'en-us'; showNotifyIcon = $true; autoCheckForUpdates = $false
         scalingModes = @(@{ name = $Preset; effects = @($effects) })
         profiles = @(
             $common,
-            ($common + @{ name = 'Game'; packaged = $false; pathRule = $Exe; classNameRule = $WindowClass; autoScale = 1; launcherPath = ''; launchParameters = '' })
+            $gameProfile
         )
     }
+    # Magpie 0.13 refuses a maximized window unless this is set. Director 4 starts that way, and restoring it can freeze a fade.
+    if ($AllowScalingMaximized) { $config.allowScalingMaximized = $true }
     $dir = Join-Path $magpieDir 'config'
     New-Item -ItemType Directory -Force $dir | Out-Null
     # Without a byte order mark: Magpie's JSON parser does not expect one.
@@ -89,6 +98,7 @@ try {
     $gameDir = $found.Dir
     $cfg = $found.Config
     $exe = Join-Path $gameDir $cfg.Exe
+    $discRoot = $null
     if ($cfg.Iso) {
         if (-not (Test-Path -LiteralPath $cfg.Iso)) { throw "The game disc image was not found:`n$($cfg.Iso)" }
         if (-not (Get-DiskImage -ImagePath $cfg.Iso).Attached) {
@@ -98,9 +108,27 @@ try {
                 Start-Sleep -Milliseconds 250
             }
         }
+        $discRoot = (Get-DiskImage -ImagePath $cfg.Iso | Get-Volume -ErrorAction SilentlyContinue).DriveLetter
+        if ($discRoot) { $discRoot = "${discRoot}:\" }
     }
     if (($cfg.Scaler -eq 'Magpie' -or $cfg.Preset -eq 'AI') -and (Get-Process Magpie -ErrorAction SilentlyContinue)) { throw 'Magpie is already running. Close it first, then start the game again.' }
     if ($cfg.Engine -eq 'HE (WinG)') { Repair-WinG32 $gameDir; Repair-HePalette $exe; Repair-HeWindow $exe; Repair-HeSound $exe; Set-HeGamesIni $gameDir $cfg.Project }
+    # 16-bit Windows programs cannot start on 64-bit Windows. winevdm runs the original program.
+    $runner = $exe; $runArgs = $null
+    $bits = if ($cfg.Bits) { [int]$cfg.Bits } elseif (Test-Path -LiteralPath $exe) { Get-ExeBits $exe } else { $null }
+    if ($bits -eq 16 -and [Environment]::Is64BitOperatingSystem) {
+        $null = & (Join-Path $PSScriptRoot 'Setup-Helpers.ps1')
+        $runner = Find-Otvdm
+        if (-not $runner) { throw 'winevdm is missing. It is needed to start this 16-bit game.' }
+        $runArgs = "`"$exe`""
+        Set-OtvdmPalette   # Director 4 refuses to start unless Windows reports 256 colours
+        Set-Win16Compat $exe
+        $driveRoot = if ($discRoot) { $discRoot } else { $gameDir }
+        $mappedDrives = @(Connect-GameDrives $exe $driveRoot)
+    }
+    $helperDir = if ($runArgs) { Split-Path $runner } else { $null }
+    # winevdm prefixes the window class, so Magpie reads it from the live window.
+    $knownClass = if ($bits -eq 16) { $null } else { $cfg.WindowClass }
     $steamConfig = $null
     if ($cfg.Engine -eq 'HE (ScummVM)') {
         $logsDir = Join-Path $PSScriptRoot 'logs'
@@ -108,8 +136,8 @@ try {
         $steamConfig = Join-Path $logsDir 'scummvm.ini'
         Write-SteamScummConfig $found $steamConfig
     }
-    if ($cfg.Scaler -eq 'Magpie' -and $cfg.WindowClass) {
-        Write-MagpieConfig $exe $cfg.WindowClass $cfg.Preset
+    if ($cfg.Scaler -eq 'Magpie' -and $knownClass) {
+        Write-MagpieConfig $exe $knownClass $cfg.Preset
         $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -PassThru
         Start-Sleep -Seconds 1
     }
@@ -119,10 +147,10 @@ try {
     $log = Join-Path $logs 'launcher.log'
     if (Test-Path $log) { Move-Item $log (Join-Path $logs ("launcher-{0:yyyyMMdd-HHmmss}.log" -f (Get-Item $log).LastWriteTime)) -Force }
     $freed = 0
-    if ($cfg.Scaler -ne 'Magpie' -or -not $cfg.WindowClass) {
+    if ($cfg.Scaler -ne 'Magpie' -or -not $knownClass) {
         $started = Get-Date
         "$(Get-Date -Format s) $Name, $(Get-GameScaler $cfg), preset $(Get-GamePreset $cfg $gameDir)" | Set-Content $log
-        if ($cfg.Preset -ne 'AI' -and $cfg.Scaler -ne 'Magpie') { Start-Process -FilePath $exe -WorkingDirectory $gameDir -Wait }   # also waits for programs the game starts
+        if ($cfg.Preset -ne 'AI' -and $cfg.Scaler -ne 'Magpie') { Start-Process -FilePath $runner -WorkingDirectory $gameDir -ArgumentList $runArgs -Wait }   # also waits for programs the game starts
         else {
             # cnc-ddraw keeps the game in a small window. Magpie starts when that window is there, because it has to know its name.
             Add-Type -Path (Join-Path $PSScriptRoot 'src\GameWindow.cs')
@@ -131,15 +159,29 @@ try {
                 $arguments = "--config=`"$steamConfig`" --no-fullscreen --gfx-mode=1x --no-filtering --no-aspect-ratio $($cfg.GameId)"
                 $game = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList $arguments -PassThru
             }
+            elseif ($runArgs) { $game = Start-Process -FilePath $runner -WorkingDirectory $gameDir -ArgumentList $runArgs -PassThru }
             else { $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru }
-            $current = ''; $seen = ''; $starts = 0; $activations = 0; $freed = 0
+            $current = ''; $seen = ''; $starts = 0; $activations = 0; $freed = 0; $cropKey = ''
             $minHeight = if ($cfg.Engine -eq 'HE (ScummVM)') { 200 } else { 240 }
-            while (-not $game.WaitForExit(300) -or [GameWindow]::IsRunning($gameDir)) {
+            while (-not $game.WaitForExit(300) -or [GameWindow]::IsRunning($gameDir, $helperDir)) {
                 if ($game.HasExited) { Start-Sleep -Milliseconds 300 }
-                $window = [GameWindow]::Find($gameDir, $minHeight)
+                $window = [GameWindow]::Find($gameDir, $minHeight, $helperDir)
                 if (-not $window) { continue }
                 if ($window.Key -eq $current) {
                     if ($window.FreeMouse()) { if (-not $freed) { "$(Get-Date -Format s) the game held the mouse, released" | Add-Content $log }; $freed++ }
+                    # Director 4 can put the stage back after a scene change. Recrop; do not restore or shrink the window.
+                    if ($bits -eq 16) {
+                        if (-not $window.IsMaximized) { $window.Maximize(); Start-Sleep -Milliseconds 200 }
+                        if (-not $window.MeasureDirector4()) { continue }
+                        if ($window.CropKey -ne $cropKey) {
+                            Stop-Magpie $magpie
+                            $crop = @{ Left = $window.CropLeft; Top = $window.CropTop; Right = $window.CropRight; Bottom = $window.CropBottom }
+                            Write-MagpieConfig $window.Path $window.Class $(if ($cfg.Scaler -eq 'Magpie') { $cfg.Preset } else { 'AI16bit' }) -Crop $crop -CaptureMethod 2 -AllowScalingMaximized
+                            $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -WindowStyle Hidden -PassThru
+                            $cropKey = $window.CropKey
+                            "$(Get-Date -Format s) Director 4 window $($window.Width)x$($window.Height), crop $($window.CropKey)" | Add-Content $log
+                        }
+                    }
                     # Magpie only enlarges the active window. Stop as soon as the game has been active once.
                     if ($activations -lt 20) {
                         if ($window.IsActive) { $activations = 20; "$(Get-Date -Format s) game is active" | Add-Content $log }
@@ -149,6 +191,15 @@ try {
                 }
                 if ($window.Key -ne $seen) { $seen = $window.Key; continue }   # wait until it stays
                 if ($starts -ge 5) { continue }
+                if ($bits -eq 16) {
+                    # Leave the maximized window. Restoring or fitting it can freeze a Director 4 fade.
+                    if (-not $window.IsMaximized) { $window.Maximize() }
+                }
+                else { $window.Restore() }   # Magpie will not scale a maximized window
+                Start-Sleep -Milliseconds 200
+                $window = [GameWindow]::Find($gameDir, $minHeight, $helperDir)
+                if (-not $window) { continue }
+                if ($bits -eq 16 -and -not $window.MeasureDirector4()) { continue }
                 Stop-Magpie $magpie
                 $half = $false
                 if ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') {
@@ -158,11 +209,15 @@ try {
                         if (-not $half) { Start-Sleep -Milliseconds 250 }
                     }
                 }
-                Write-MagpieConfig $window.Path $window.Class $(if ($cfg.Scaler -eq 'Magpie') { $cfg.Preset } else { 'AI16bit' }) -HalfPixels:$half
+                $crop = if ($bits -eq 16) { @{ Left = $window.CropLeft; Top = $window.CropTop; Right = $window.CropRight; Bottom = $window.CropBottom } } else { $null }
+                # Graphics Capture can stall a 16-bit Director fade. GDI reads the same picture those games draw.
+                $capture = if ($bits -eq 16) { 2 } else { 0 }
+                Write-MagpieConfig $window.Path $window.Class $(if ($cfg.Scaler -eq 'Magpie') { $cfg.Preset } else { 'AI16bit' }) -HalfPixels:$half -Crop $crop -CaptureMethod $capture -AllowScalingMaximized:($bits -eq 16)
                 # Hidden: otherwise its own window sometimes covers the game.
                 $magpie = Start-Process -FilePath (Join-Path $magpieDir 'Magpie.exe') -ArgumentList '-t' -WindowStyle Hidden -PassThru
                 $current = $window.Key; $starts++; $activations = 0
-                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started$(if ($half) { ', picture pixels doubled' } elseif ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') { ', picture pixels not doubled' })" | Add-Content $log
+                if ($bits -eq 16) { $cropKey = $window.CropKey }
+                "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started$(if ($half) { ', picture pixels doubled' } elseif ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') { ', picture pixels not doubled' })$(if ($bits -eq 16) { ", crop $($window.CropKey)" })" | Add-Content $log
             }
         }
         "$(Get-Date -Format s) game closed$(if ($freed) { ", mouse released $freed times" })" | Add-Content $log
@@ -206,7 +261,8 @@ public static uint ForegroundPid() { uint p; GetWindowThreadProcessId(GetForegro
         [Dustoff.Disp]::Init()
         $size = [Dustoff.Disp]::Size()
         "$(Get-Date -Format s) $Name, preset $($cfg.Preset), desktop $size" | Set-Content $log
-        $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru
+        if ($runArgs) { $game = Start-Process -FilePath $runner -WorkingDirectory $gameDir -ArgumentList $runArgs -PassThru }
+        else { $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru }
         $restores = 0; $activations = 0
         $fade = New-Object FadeFix ([uint32]$game.Id)   # repairs scenes that stay black, see FadeFix.cs
         $popup = New-Object PopupLog ([uint32]$game.Id)
@@ -242,5 +298,6 @@ finally {
     Stop-Magpie $magpie
     # Magpie lowers the pointer speed while it enlarges the game, and puts it back only if it exits normally.
     if ($pointerSpeed -ge 1 -and $pointerSpeed -le 20 -and (Get-PointerSpeed) -ne $pointerSpeed) { [Dustoff.Pointer]::Set($pointerSpeed) }
+    Disconnect-GameDrives $mappedDrives
     if ($mounted) { Dismount-DiskImage -ImagePath $cfg.Iso | Out-Null }
 }

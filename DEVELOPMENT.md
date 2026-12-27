@@ -14,6 +14,19 @@ Notes for later work on this tool. Playing a game does not need this file. The s
 
 Engine helpers live in `src\He.ps1` and `src\Steam.ps1`. A later game of the same kind should reuse those, not copy them.
 
+### Director 4, 16-bit Windows
+
+What My Favorite Monster showed, for the next disc of this kind:
+
+- The publisher is on the disc, often in the opening movie (`OPMOV.DIR`) or the first movie (`IPL.DIR`). Macromedia made Director; it is not the publisher.
+- The program is a 16-bit Director projector. 64-bit Windows cannot start it. winevdm runs the original program.
+- The movie refuses to start unless Windows reports 256 colours. winevdm does that when the program has the `256COLOR` compatibility entry, and `DIBPalette=1` keeps the palette.
+- `640X480` keeps a small window. The window starts maximized. Restoring or shrinking it can freeze a palette fade, so PLAY leaves it maximized and sets Magpie's `allowScalingMaximized`.
+- Director 4 places the 512x384 stage as if the window were 640x480, and puts it back after a scene change. A window the size of the picture then clips the stage, and a clipped fade can freeze. Moving the stage can freeze it too. PLAY measures the leftover frame on the maximized window, and Magpie crops it.
+- Magpie's default Graphics Capture can stall a Director 4 palette fade half way. PLAY uses Magpie's GDI capture for these 16-bit windows.
+- Some of these programs open files by a drive letter, here `D:\MONSTER\IPL.DIR`. If that letter is free, PLAY points it at the mounted disc.
+- winevdm prefixes the window class, so Magpie reads the class from the live window. The window belongs to `otvdm.exe`, not to the game folder.
+
 ### Direct3D 8 games
 
 What one Direct3D 8 game showed, for the next game of this kind:

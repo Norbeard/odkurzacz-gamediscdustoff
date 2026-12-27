@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Gets the programs Odkurzacz-GameDiscDustoff needs, if they are missing: 7-Zip (with winget), Magpie, cnc-ddraw and dgVoodoo2 (into helpers\).
+  Gets the programs Odkurzacz-GameDiscDustoff needs, if they are missing: 7-Zip (with winget), Magpie, cnc-ddraw, dgVoodoo2 and winevdm (into helpers\).
   Install-Game.ps1 runs this by itself. Returns the path of 7z.exe.
 #>
 $ErrorActionPreference = 'Stop'
@@ -13,6 +13,8 @@ $downloads = @(
        Url = 'https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/v7.1.0.0/cnc-ddraw.zip' }
     @{ Name = 'dgVoodoo2'; Test = 'MS\x86\D3D8.dll'; Hash = '8F711A0CADD8D9B74A5092C2CC2805A07C5ACE9940D5ACD5E2EAF8007C979B9F'
        Url = 'https://github.com/dege-diosg/dgVoodoo2/releases/download/v2.87.8/dgVoodoo2_87_8.zip' }
+    @{ Name = 'winevdm'; Test = 'otvdm.exe'; Hash = '842B11AED5FA81F3E1D4272E0EE7D37F1A5A8F936DE825309DDA672835E16FD4'
+       Url = 'https://github.com/otya128/winevdm/releases/download/v0.9.0/otvdm-v0.9.0.zip' }
 )
 New-Item -ItemType Directory -Force $helpers | Out-Null
 foreach ($d in $downloads) {
@@ -28,7 +30,16 @@ foreach ($d in $downloads) {
     }
     Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
     Remove-Item -LiteralPath $zip
+    # winevdm unpacks into a versioned folder. The rest of this tool looks for otvdm.exe in helpers\winevdm.
+    if (-not (Test-Path -LiteralPath (Join-Path $dir $d.Test))) {
+        $inner = Get-ChildItem -LiteralPath $dir -Directory | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName $d.Test) } | Select-Object -First 1
+        if ($inner) {
+            Get-ChildItem -LiteralPath $inner.FullName | Move-Item -Destination $dir
+            Remove-Item -LiteralPath $inner.FullName -Recurse -Force
+        }
+    }
 }
+Set-OtvdmPalette
 
 
 if (-not (Find-SevenZip)) {

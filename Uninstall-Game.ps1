@@ -14,6 +14,8 @@ $gameDir = Join-Path (Split-Path $PSScriptRoot) $Name
 $cfgPath = Join-Path $gameDir 'game.json'
 if (-not (Test-Path -LiteralPath $cfgPath)) { throw "'$Name' is not installed." }
 $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'src\Common.ps1')
+if ($cfg.Bits -eq 16 -and $cfg.Exe) { Remove-Win16Compat (Join-Path $gameDir $cfg.Exe) }
 
 foreach ($process in Get-Process) {
     $path = try { $process.Path } catch { }

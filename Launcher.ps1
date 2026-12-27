@@ -125,6 +125,7 @@ function Get-ScanText([string]$Path) {
     $scan = $script:scans[$Path]
     if (-not $scan) { return }
     $kind = if ($scan.Engine) { $scan.Engine } else { $T.NotSupported }
+    if ($scan.Bits -eq 16) { $kind = "$kind, 16-bit" }
     @($scan.Publisher, $kind) -ne $null -join ', '
 }
 

@@ -19,7 +19,7 @@ The flag in the bottom right corner switches between Polish (the default) and En
 The **Steam** tab lists Humongous games that Steam already installed with ScummVM. The Steam folder is found automatically, and **Browse** can choose another folder. The same game can appear on both tabs, each with its own folder. **PLAY** starts the Steam game in a window at the game's own size, and Magpie enlarges that window. The Steam folder, its settings and its saved games stay where they are. **UNINSTALL** in this window does not remove a Steam game. The look chosen for a Steam game is kept by this tool, not in the Steam folder.
 
 The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
-[cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw) and [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2), and installs [7-Zip](https://www.7-zip.org) if it is missing.
+[cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw), [dgVoodoo2](https://github.com/dege-diosg/dgVoodoo2) and [winevdm](https://github.com/otya128/winevdm), and installs [7-Zip](https://www.7-zip.org) if it is missing.
 
 ## Supported games
 
@@ -27,6 +27,7 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 |---|---|---|---|
 | [Reksio i Skarb Piratow](https://www.myabandonware.com/game/reksio-i-skarb-piratow-sab) | Piklib / BlooMoo | cnc-ddraw | tested with the AI look |
 | [Kubusiowe Przedszkole - Sredniaki](https://archive.org/details/kubusiowe-przedszkole-sredniaki) | Macromedia Director | Magpie | fixes for black screens and a script error are applied by the installer |
+| [My Favorite Monster](https://www.myabandonware.com/game/my-favorite-monster-fvy) | Macromedia Director | Magpie | 16-bit; winevdm runs the original program; the installer sets the 256-colour compatibility |
 | [Koziolek Matolek idzie do szkoly](https://www.myabandonware.com/game/koziolek-matolek-idzie-do-szkoly-saa) | AIDEM, before Piklib (.ann) | cnc-ddraw | works; the music is copied from the disc with the game; tested with the AI look |
 | [ABC z Reksiem](https://archive.org/details/abc-z-reksiem) | Piklib | cnc-ddraw | brief test on 26 December 2026: works; tested with the AI look |
 | [Putt-Putt Goes to the Moon](https://archive.org/details/PUTTMOON) | Humongous Entertainment | Magpie | disc image; saves and sound work, checked in a longer session; starts with Smooth-AI |

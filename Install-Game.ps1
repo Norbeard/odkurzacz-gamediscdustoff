@@ -3,7 +3,7 @@
   Installs an old game from an ISO and sets up a better picture for it. Scan-Disc.ps1 finds out which kind of game it is. Launcher.ps1 uses this.
   Games are installed next to the Odkurzacz-GameDiscDustoff folder. Supported so far:
     Piklib / BlooMoo (Aidem Media, "Reksio")   -> cnc-ddraw
-    Macromedia Director (Disney, "Kubus")      -> Magpie
+    Macromedia Director (Disney, "Kubus"; 16-bit Director 4) -> Magpie
     AIDEM's older games (.ann, no Piklib)      -> cnc-ddraw
     Direct3D 8 games                           -> dgVoodoo2
     Humongous Entertainment (WinG)             -> Magpie
@@ -120,7 +120,12 @@ if ($Iso) {
     }
     Get-ChildItem -LiteralPath $gameDir -Recurse -File | Where-Object IsReadOnly | ForEach-Object { $_.IsReadOnly = $false }
     $cfg = [ordered]@{ Iso = $Iso; Exe = $layout.Exe; Scaler = $layout.Scaler; Preset = $looksOf[$layout.Scaler][0]; Engine = $layout.Engine; Publisher = $layout.Publisher }
-    if ($layout.Engine -eq 'Director') { $cfg.WindowClass = $WindowClass }
+    if ($layout.Bits) { $cfg.Bits = $layout.Bits }
+    if ($layout.Bits -eq 16) { Set-Win16Compat (Join-Path $gameDir $layout.Exe) }
+    if ($layout.Engine -eq 'Director') {
+        # Director 8 uses ImlWinCls. Director 4 under winevdm uses ASIMainWndClass.
+        $cfg.WindowClass = if ($layout.Bits -eq 16) { 'ASIMainWndClass' } else { $WindowClass }
+    }
     if ($layout.Engine -eq 'Piklib') { $cfg.Exe = Find-PiklibExe $gameDir }
     if ($layout.Engine -eq 'HE (WinG)') {
         # The 16-bit launcher cannot start on this Windows. The .W32 is the 32-bit game, under the name Windows will run.
