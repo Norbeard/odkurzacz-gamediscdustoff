@@ -34,6 +34,7 @@ The first time, this downloads [Magpie](https://github.com/Blinue/Magpie),
 | [Putt-Putt Enters the Race](https://archive.org/download/putt-putt-race-infogrames/PUTTRACE.ISO) | Humongous Entertainment | Magpie | disc image; 640x480 picture; starts with Smooth-AI; the desktop resolution is put back when the game closes |
 | [Putt-Putt Joins the Parade](https://store.steampowered.com/app/283920/PuttPutt_Joins_the_Parade/) | Humongous Entertainment | Magpie | Steam folder; saves and sound work, checked in a longer session; starts with Smooth-AI |
 | [My Disney Kitchen](https://www.myabandonware.com/game/my-disney-kitchen-h13) | DreamFactory 5.0 | Magpie | the installer copies the bootfile next to the program; Magpie enlarges the 640x480 picture |
+| [Disney's Mickey Saves the Day 3D Adventure](https://www.myabandonware.com/game/disney-s-mickey-saves-the-day-3d-adventure-rpr) | Motivate | dgVoodoo2 | the installer copies the program and its settings; the scenes stay on the disc; a camera script fix is applied; the pointer follows the hand; Escape, Space or Enter skips the credits |
 
 Tested on Windows 11. Other games with these engines may work.
 
@@ -41,7 +42,7 @@ Another Humongous game from a disc image, or from Steam, can be started by this 
 
 `AI` is usually the best look: games that use cnc-ddraw stay in a small window, and Magpie enlarges it with a filter that calms the grain of older pictures. Those games also offer `Smooth`, `Sharp`, `Soft` and `Original`. Magpie games also offer `Smooth-AI`, `Smooth`, `Sharp`, `Soft` and `Original`.
 `Smooth-AI` smooths the picture first, then applies a pass that keeps more of the drawing. Putt-Putt games start with `Smooth-AI`. A very small original picture also starts with `Smooth-AI`.
-Direct3D 8 games offer `HD` and `Original`.
+dgVoodoo2 games offer `HD` and `Original`.
 
 Notes for adding a game are in `DEVELOPMENT.md`.
 

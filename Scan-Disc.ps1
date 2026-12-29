@@ -107,6 +107,13 @@ try {
         $starter = $files | Where-Object { $_.Dir -eq $d3d8.Dir -and $_.Path -ne $d3d8.Path -and $programs[$_.Path] -and $programs[$_.Path].Contains($d3d8.Name) } | Select-Object -First 1
         if ($starter) { $result.Exe = $starter.Name }
     }
+    elseif ($motivate = $files | Where-Object { $_.Name -ieq 'Steamboat.exe' } | Select-Object -First 1) {
+        # Human Code Motivate: Steamboat.exe with MBEngine.dll. DirectDraw and Direct3D 7.
+        if ($files | Where-Object { $_.Name -ieq 'MBEngine.dll' }) {
+            $result.Engine = 'Motivate'; $result.Graphics = 'Direct3D 7'; $result.Scaler = 'dgVoodoo2'
+            $result.Folder = $motivate.Dir; $result.Exe = $motivate.Name
+        }
+    }
     elseif ($dream = $files | Where-Object { $_.Name -eq 'bootfile.boot' }) {
         # DreamFactory 5.0: the runtime is the program that names itself, next to the bootfile or one folder above it.
         $pick = $files | Where-Object {

@@ -113,6 +113,7 @@ try {
         if ($discRoot) { $discRoot = "${discRoot}:\" }
     }
     if (($cfg.Scaler -eq 'Magpie' -or $cfg.Preset -eq 'AI') -and (Get-Process Magpie -ErrorAction SilentlyContinue)) { throw 'Magpie is already running. Close it first, then start the game again.' }
+    if ($cfg.Engine -eq 'Motivate') { Set-MotivatePaths $gameDir }
     if ($cfg.Engine -eq 'HE (WinG)') {
         Repair-WinG32 $gameDir
         Repair-HeSameFileCheck $exe
@@ -189,7 +190,19 @@ public static uint ForegroundPid() { uint p; GetWindowThreadProcessId(GetForegro
     if ($cfg.Scaler -ne 'Magpie' -or -not $knownClass) {
         $started = Get-Date
         "$(Get-Date -Format s) $Name, $(Get-GameScaler $cfg), preset $(Get-GamePreset $cfg $gameDir)" | Set-Content $log
-        if ($cfg.Preset -ne 'AI' -and $cfg.Scaler -ne 'Magpie') { Start-Process -FilePath $runner -WorkingDirectory $gameDir -ArgumentList $runArgs -Wait }   # also waits for programs the game starts
+        if ($cfg.Preset -ne 'AI' -and $cfg.Scaler -ne 'Magpie') {
+            # also waits for programs the game starts
+            if ($runArgs) { $game = Start-Process -FilePath $runner -WorkingDirectory $gameDir -ArgumentList $runArgs -PassThru }
+            else { $game = Start-Process -FilePath $runner -WorkingDirectory $gameDir -PassThru }
+            while (-not $game.WaitForExit(20)) {
+                if ([Dustoff.Disp]::Size() -ne $desktopSize -and $displayRestores -lt 10) {
+                    $changed = [Dustoff.Disp]::Size()
+                    $result = [Dustoff.Disp]::Restore()
+                    $displayRestores++
+                    "$(Get-Date -Format s) game set $changed, restore result $result, now $([Dustoff.Disp]::Size())" | Add-Content $log
+                }
+            }
+        }
         else {
             # cnc-ddraw keeps the game in a small window. Magpie starts when that window is there, because it has to know its name.
             Add-Type -Path (Join-Path $PSScriptRoot 'src\GameWindow.cs')

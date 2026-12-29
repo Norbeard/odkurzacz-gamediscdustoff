@@ -39,6 +39,18 @@ What My Disney Kitchen showed, for the next disc of this kind:
 - The cursor has to stay on the picture. Leaving the small unscaled window shows a scripting error. Magpie keeps the pointer on the enlarged picture.
 - The game keeps the mouse for its own cursor. Releasing that capture stops clicks and keys, so PLAY leaves it alone.
 
+### Motivate
+
+What Disney's Mickey Saves the Day showed, for the next disc of this kind:
+
+- The disc has `Steamboat.exe` and `MBEngine.dll`. The program uses DirectDraw and Direct3D 7. dgVoodoo2 draws both, from `DDraw.dll` and `D3DImm.dll`.
+- The setup program copies `setup\hd\binaries` to the game folder, `setup\hd\resources` to `resources`, and the INI files from `resources\universal\ini` into the game folder. The scene archives stay on the disc under `setup\cd`.
+- The runtime reads its folders from `HKCU\Software\MotionFactory\Steamboat\PATHS`: `MFDATAPATH` is `resources\universal\mofa`, and `MFCONTENT` is `resources`. PLAY writes those again, in case the folder moved.
+- Two camera actors name the camera node `Camera`, while their scripts look up `camera`. The menu then has no characters. The installer changes those scripts and removes the compiled copies so the engine builds them again.
+- The game reads the mouse with GetCursorPos and then subtracts the window origin. dgVoodoo draws the 640x480 picture in a 4:3 area in the middle of the desktop, and the game window is the whole desktop. With dgVoodoo's default mouse, the pointer is pulled back to the corner of a 640x480 box. The installer sets `FreeMouse = true` and maps the pointer onto the picture inside `MBEngine.dll`.
+- Clicks use the window message coordinates, not GetCursorPos. The handler turns them into screen coordinates, and the game subtracts the window origin. Those clicks are mapped onto the picture in `Steamboat.exe`.
+- The credits ignore the keyboard. Escape, Space and Enter end them after a change in `SteamboatApp.dll`. The movies already stop on Escape.
+
 ### Direct3D 8 games
 
 What one Direct3D 8 game showed, for the next game of this kind:

@@ -154,3 +154,4 @@ function Restore-PointerSpeed {
 # Engine helpers, grouped so a later game of the same kind can reuse them.
 . (Join-Path $PSScriptRoot 'He.ps1')
 . (Join-Path $PSScriptRoot 'Steam.ps1')
+. (Join-Path $PSScriptRoot 'Motivate.ps1')
