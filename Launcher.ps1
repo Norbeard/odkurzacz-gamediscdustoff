@@ -151,8 +151,12 @@ function Show-Details {
         $ui.Look.Items.Clear()
         $looks = $looksOf[(Get-GameScaler $entry.Config)]
         $now = Get-GamePreset $entry.Config $entry.Dir
+        $putt = Test-PuttPuttGame $entry.Name $entry.Config.Project
         foreach ($look in $looks) {
-            $item = New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $T.$look; Tag = $look }
+            $label = $T.$look
+            if ($putt -and $look -eq 'SmoothAI') { $label = $T.SmoothAIBest }
+            elseif ($putt -and $look -eq 'AI') { $label = $T.AIPlain }
+            $item = New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $label; Tag = $look }
             [void]$ui.Look.Items.Add($item)
             if ($look -eq $now) { $ui.Look.SelectedItem = $item }
         }

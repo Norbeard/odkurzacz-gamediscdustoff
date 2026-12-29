@@ -16,6 +16,13 @@ function Repair-WinG32([string]$GameDir) {
     [IO.File]::WriteAllBytes($path, $bytes)
 }
 
+# Early games keep the engine in the .W32, copied over the launcher name. Later games load a .A32 next to it.
+function Get-HeEnginePath([string]$GameDir, [string]$Exe) {
+    $later = Get-ChildItem -LiteralPath $GameDir -Filter *.a32 -File | Select-Object -First 1
+    if ($later) { return $later.FullName }
+    Join-Path $GameDir $Exe
+}
+
 # This screen reports no palette. The game then reads the system colours from a negative start and clears
 # bytes in front of its palette buffer. The damaged mark is noticed only when the game frees that buffer on exit.
 # Skipping the read when the palette size is zero leaves the game's own colours and lets the exit finish.
@@ -37,6 +44,8 @@ function Repair-HePalette([string]$Exe) {
     }
     if ($found -lt 0) {
         if ($already -ge 0) { return }
+        # Later engines already skip the system palette when the screen reports a size of zero.
+        if (Test-HeLaterEngine $bytes) { return }
         throw 'This game program does not have the palette check this fix knows.'
     }
     for ($k = 0; $k -lt $after.Length; $k++) { $bytes[$found + $k] = $after[$k] }
@@ -69,11 +78,15 @@ function Repair-HeWindow([string]$Exe) {
         }
     }
     $hook = $sections | Where-Object Name -eq '.hefix'
-    $thunk = Find-HeMetricsThunk $bytes $optional $sections
     if ($hook) {
-        if ($bytes[$thunk] -ne 0xE9) { throw 'The window fix is incomplete in the game program.' }
+        if (Test-HeLaterEngine $bytes) { Repair-HeLaterMetricsSites $Exe $bytes $optional $sections $hook }
         return
     }
+    if (Test-HeLaterEngine $bytes) {
+        Repair-HeLaterWindow $Exe $bytes $pe $optional $sections $sectionTable $sectionCount
+        return
+    }
+    $thunk = Find-HeMetricsThunk $bytes $optional $sections
     if ([BitConverter]::ToUInt16($bytes, $optional + 70) -band 0x40) { throw 'This game program moves itself in memory, and the window fix cannot follow that.' }
     if ($bytes[$thunk] -ne 0xFF -or $bytes[$thunk + 1] -ne 0x25) { throw 'The screen-size call in the game program is not the one this fix changes.' }
 
@@ -174,7 +187,11 @@ function Repair-HeRefresh([string]$Exe) {
         if ($callAt -ge 0) { throw 'The palette change was found more than once in the game program.' }
         $callAt = $i + 2
     }
-    if ($callAt -lt 0) { throw 'This game program does not have the palette change this fix knows.' }
+    if ($callAt -lt 0) {
+        # Later engines already redraw after a palette change when RealizePalette reports a change.
+        if (Test-HeLaterEngine $bytes) { return }
+        throw 'This game program does not have the palette change this fix knows.'
+    }
 
     $imageBase = [BitConverter]::ToUInt32($bytes, $optional + 28)
     $callRva = Get-HeRva $sections $callAt
@@ -357,6 +374,295 @@ function Read-HeAscii([byte[]]$Bytes, [int]$Offset) {
     [Text.Encoding]::ASCII.GetString($Bytes, $Offset, $end - $Offset)
 }
 
+function Find-HeMetricsIat([byte[]]$Bytes, [int]$Optional, $Sections) {
+    $import = Convert-HeOffset $Sections ([BitConverter]::ToUInt32($Bytes, $Optional + 104))
+    $iat = 0
+    while ($true) {
+        $nameRva = [BitConverter]::ToUInt32($Bytes, $import + 12)
+        $first = [BitConverter]::ToUInt32($Bytes, $import + 16)
+        $lookup = [BitConverter]::ToUInt32($Bytes, $import)
+        if ($nameRva -eq 0 -and $first -eq 0) { break }
+        if ($lookup -eq 0) { $lookup = $first }
+        $dll = Read-HeAscii $Bytes (Convert-HeOffset $Sections $nameRva)
+        $slot = 0
+        while ($true) {
+            $entry = [BitConverter]::ToUInt32($Bytes, (Convert-HeOffset $Sections ($lookup + $slot)))
+            if ($entry -eq 0) { break }
+            if (($entry -band 0x80000000) -eq 0) {
+                $func = Read-HeAscii $Bytes ((Convert-HeOffset $Sections $entry) + 2)
+                if ($dll -ieq 'USER32.dll' -and $func -eq 'GetSystemMetrics') {
+                    $iat = [BitConverter]::ToUInt32($Bytes, $Optional + 28) + $first + $slot
+                }
+            }
+            $slot += 4
+        }
+        $import += 20
+    }
+    if (-not $iat) { throw 'The game program does not ask Windows for the screen size.' }
+    [uint32]$iat
+}
+
+# Early engines jump through one GetSystemMetrics thunk. Later engines call the import from many places.
+function Test-HeLaterEngine([byte[]]$Bytes) {
+    if ($Bytes.Length -lt 0x40 -or $Bytes[0] -ne 0x4D -or $Bytes[1] -ne 0x5A) { return $false }
+    $pe = [BitConverter]::ToInt32($Bytes, 0x3C)
+    if ($pe -lt 0 -or $pe + 24 -gt $Bytes.Length) { return $false }
+    $optional = $pe + 24
+    if ([BitConverter]::ToUInt16($Bytes, $optional) -ne 0x10B) { return $false }
+    $sectionCount = [BitConverter]::ToUInt16($Bytes, $pe + 6)
+    $optionalSize = [BitConverter]::ToUInt16($Bytes, $pe + 20)
+    $sectionTable = $optional + $optionalSize
+    $sections = @()
+    for ($i = 0; $i -lt $sectionCount; $i++) {
+        $at = $sectionTable + $i * 40
+        $sections += [pscustomobject]@{
+            Name = [Text.Encoding]::ASCII.GetString($Bytes, $at, 8).Trim([char]0)
+            VirtualSize = [BitConverter]::ToUInt32($Bytes, $at + 8)
+            VirtualAddress = [BitConverter]::ToUInt32($Bytes, $at + 12)
+            RawSize = [BitConverter]::ToUInt32($Bytes, $at + 16)
+            Raw = [BitConverter]::ToUInt32($Bytes, $at + 20)
+        }
+    }
+    try { $iat = Find-HeMetricsIat $Bytes $optional $sections } catch { return $false }
+    $needle = [BitConverter]::GetBytes([uint32]$iat)
+    $hook = $sections | Where-Object Name -eq '.hefix'
+    for ($i = 0; $i -le $Bytes.Length - 6; $i++) {
+        if ($hook -and $i -ge $hook.Raw -and $i -lt ($hook.Raw + $hook.RawSize)) { continue }
+        if ($Bytes[$i] -eq 0xFF -and $Bytes[$i + 1] -eq 0x25 -and $Bytes[$i + 2] -eq $needle[0] -and $Bytes[$i + 3] -eq $needle[1] -and $Bytes[$i + 4] -eq $needle[2] -and $Bytes[$i + 5] -eq $needle[3]) {
+            return $false
+        }
+    }
+    $true
+}
+
+function Find-HeLaterMetricsSites([byte[]]$Bytes, [uint32]$Iat) {
+    $needle = [BitConverter]::GetBytes($Iat)
+    $sites = @()
+    $movPop = @{ 0x05 = 0x58; 0x0D = 0x59; 0x15 = 0x5A; 0x1D = 0x5B; 0x2D = 0x5D; 0x35 = 0x5E; 0x3D = 0x5F }
+    for ($i = 0; $i -le $Bytes.Length - 6; $i++) {
+        if ($Bytes[$i + 2] -ne $needle[0] -or $Bytes[$i + 3] -ne $needle[1] -or $Bytes[$i + 4] -ne $needle[2] -or $Bytes[$i + 5] -ne $needle[3]) { continue }
+        if ($Bytes[$i] -eq 0xFF -and $Bytes[$i + 1] -eq 0x15) {
+            $sites += [pscustomobject]@{ Offset = $i; Kind = 'call'; Pop = 0 }
+        }
+        elseif ($Bytes[$i] -eq 0x8B -and $movPop.ContainsKey([int]$Bytes[$i + 1])) {
+            $sites += [pscustomobject]@{ Offset = $i; Kind = 'mov'; Pop = [byte]$movPop[[int]$Bytes[$i + 1]] }
+        }
+    }
+    $sites
+}
+
+# A later engine that already has the window stub can still hold a screen-size call the first fix missed.
+function Repair-HeLaterMetricsSites([string]$Exe, [byte[]]$Bytes, [int]$Optional, $Sections, $Hook) {
+    $iat = Find-HeMetricsIat $Bytes $Optional $Sections
+    $sites = @(Find-HeLaterMetricsSites $Bytes $iat | Where-Object { $_.Offset -lt $Hook.Raw -or $_.Offset -ge ($Hook.Raw + $Hook.RawSize) })
+    if ($sites.Count -lt 1) { return }
+    $imageBase = [BitConverter]::ToUInt32($Bytes, $Optional + 28)
+    $stubVa = $imageBase + $Hook.VirtualAddress
+    $relocs = [System.Collections.Generic.List[uint32]](Get-HeRelocs $Bytes $Optional $Sections)
+    foreach ($site in $sites) {
+        $siteRva = Get-HeRva $Sections $site.Offset
+        if ($site.Kind -eq 'call') {
+            $rel = [int]($stubVa - ($imageBase + $siteRva + 5))
+            $Bytes[$site.Offset] = 0xE8
+            [BitConverter]::GetBytes([int]$rel).CopyTo($Bytes, $site.Offset + 1)
+            $Bytes[$site.Offset + 5] = 0x90
+            [void]$relocs.Remove([uint32]($siteRva + 2))
+        }
+        else {
+            $Bytes[$site.Offset] = 0x68
+            [BitConverter]::GetBytes([uint32]$stubVa).CopyTo($Bytes, $site.Offset + 1)
+            $Bytes[$site.Offset + 5] = $site.Pop
+            [void]$relocs.Remove([uint32]($siteRva + 2))
+            if ($relocs -notcontains [uint32]($siteRva + 1)) { [void]$relocs.Add([uint32]($siteRva + 1)) }
+        }
+    }
+    $pe = [BitConverter]::ToInt32($Bytes, 0x3C)
+    if ($relocs.Count -gt 0) { $Bytes = Set-HeRelocs $Bytes $pe $Optional $Sections $relocs }
+    [IO.File]::WriteAllBytes($Exe, $Bytes)
+}
+
+# This screen is not 256 colours, so the game shows a warning before it starts. The picture does not need that mode.
+# Later engines keep the warning text in the display module and open dialog 119 unless DontWarnAboutVideoMode is set.
+function Repair-HeVideoWarning([string]$Exe) {
+    if (-not (Test-Path -LiteralPath $Exe)) { throw "The game program was not found: $Exe" }
+    $bytes = [IO.File]::ReadAllBytes($Exe)
+    $mark = [Text.Encoding]::ASCII.GetString($bytes)
+    if (-not $mark.Contains('DontWarnAboutVideoMode') -and -not $mark.Contains('VideoColorMsg')) { return }
+    $changed = $false
+    if ($mark.Contains('DontWarnAboutVideoMode')) {
+        $found = -1
+        for ($i = 0; $i -le $bytes.Length - 12; $i++) {
+            if ($bytes[$i] -ne 0xE8 -or $bytes[$i + 5] -ne 0x85 -or $bytes[$i + 6] -ne 0xC0) { continue }
+            if ($bytes[$i + 7] -ne 0x75 -and $bytes[$i + 7] -ne 0xEB) { continue }
+            if ($bytes[$i + 8] -ne 0x19 -or $bytes[$i + 9] -ne 0x6A -or $bytes[$i + 10] -ne 0x00) { continue }
+            if ($bytes[$i + 11] -ne 0x6A -or $bytes[$i + 12] -ne 0x77) { continue }
+            if ($found -ge 0) { throw 'The video warning was found more than once in the game program.' }
+            $found = $i + 7
+        }
+        if ($found -lt 0) { throw 'This game program does not have the video warning this fix knows.' }
+        if ($bytes[$found] -ne 0xEB) { $bytes[$found] = 0xEB; $changed = $true }
+    }
+    if ($mark.Contains('VideoColorMsg')) {
+        $found = -1
+        for ($i = 0; $i -le $bytes.Length - 10; $i++) {
+            if ($bytes[$i] -ne 0xE8 -or $bytes[$i + 5] -ne 0x83 -or $bytes[$i + 6] -ne 0xF8 -or $bytes[$i + 7] -ne 0x01) { continue }
+            if ($bytes[$i + 8] -ne 0x75 -and $bytes[$i + 8] -ne 0xEB) { continue }
+            if ($bytes[$i + 9] -ne 0x16 -or $bytes[$i + 10] -ne 0x68) { continue }
+            if ($found -ge 0) { throw 'The video warning was found more than once in the game program.' }
+            $found = $i + 8
+        }
+        if ($found -ge 0 -and $bytes[$found] -ne 0xEB) { $bytes[$found] = 0xEB; $changed = $true }
+    }
+    if ($changed) { [IO.File]::WriteAllBytes($Exe, $bytes) }
+}
+
+function Get-HeRelocs([byte[]]$Bytes, [int]$Optional, $Sections) {
+    $relocRva = [BitConverter]::ToUInt32($Bytes, $Optional + 136)
+    $relocSize = [BitConverter]::ToUInt32($Bytes, $Optional + 140)
+    $found = @()
+    if (-not $relocRva -or -not $relocSize) { return $found }
+    $at = Convert-HeOffset $Sections $relocRva
+    $end = $at + $relocSize
+    while ($at + 8 -le $end) {
+        $page = [BitConverter]::ToUInt32($Bytes, $at)
+        $block = [BitConverter]::ToUInt32($Bytes, $at + 4)
+        if ($block -lt 8) { break }
+        for ($i = 8; $i + 1 -lt $block; $i += 2) {
+            $entry = [BitConverter]::ToUInt16($Bytes, $at + $i)
+            $type = $entry -shr 12
+            if ($type -eq 3) { $found += [uint32]($page + ($entry -band 0xFFF)) }
+        }
+        $at += $block
+    }
+    $found
+}
+
+function Set-HeRelocs([byte[]]$Bytes, [int]$Pe, [int]$Optional, $Sections, $Relocs) {
+    $relocSection = $Sections | Where-Object Name -eq '.reloc'
+    if (-not $relocSection) { throw 'The game program has no relocation table for the window fix.' }
+    $pages = @{}
+    foreach ($rva in ($Relocs | Sort-Object -Unique)) {
+        $page = [uint32]($rva -band 0xFFFFF000)
+        if (-not $pages.ContainsKey($page)) { $pages[$page] = New-Object System.Collections.Generic.List[uint32] }
+        [void]$pages[$page].Add([uint32]$rva)
+    }
+    $blob = New-Object System.Collections.Generic.List[byte]
+    foreach ($page in ($pages.Keys | Sort-Object)) {
+        $entries = @($pages[$page] | Sort-Object)
+        $block = 8 + 2 * $entries.Count
+        if ($block % 4) { $block += 2 }
+        $blob.AddRange([BitConverter]::GetBytes([uint32]$page))
+        $blob.AddRange([BitConverter]::GetBytes([uint32]$block))
+        foreach ($rva in $entries) { $blob.AddRange([BitConverter]::GetBytes([uint16](0x3000 + ($rva -band 0xFFF)))) }
+        if ((8 + 2 * $entries.Count) % 4) { $blob.AddRange([byte[]](0, 0)) }
+    }
+    $needed = $blob.Count
+    $fileAlign = [BitConverter]::ToUInt32($Bytes, $Optional + 36)
+    $rawSize = [uint32]([Math]::Ceiling($needed / $fileAlign) * $fileAlign)
+    $raw = [int]$relocSection.Raw
+    if ($raw + $rawSize -gt $Bytes.Length) {
+        $grown = New-Object byte[] ($raw + $rawSize)
+        [Array]::Copy($Bytes, $grown, $Bytes.Length)
+        $Bytes = $grown
+    }
+    for ($i = 0; $i -lt $rawSize; $i++) { $Bytes[$raw + $i] = 0 }
+    for ($i = 0; $i -lt $needed; $i++) { $Bytes[$raw + $i] = $blob[$i] }
+    $sectionTable = $Optional + [BitConverter]::ToUInt16($Bytes, $Pe + 20)
+    $sectionCount = [BitConverter]::ToUInt16($Bytes, $Pe + 6)
+    for ($i = 0; $i -lt $sectionCount; $i++) {
+        $at = $sectionTable + $i * 40
+        $name = [Text.Encoding]::ASCII.GetString($Bytes, $at, 8).Trim([char]0)
+        if ($name -ne '.reloc') { continue }
+        # Shrinking this size makes the image invalid when a later section follows it.
+        $virtualSize = [Math]::Max([BitConverter]::ToUInt32($Bytes, $at + 8), [uint32]$needed)
+        [BitConverter]::GetBytes([uint32]$virtualSize).CopyTo($Bytes, $at + 8)
+        if ($rawSize -gt [BitConverter]::ToUInt32($Bytes, $at + 16)) {
+            [BitConverter]::GetBytes([uint32]$rawSize).CopyTo($Bytes, $at + 16)
+        }
+    }
+    [BitConverter]::GetBytes([uint32]$needed).CopyTo($Bytes, $Optional + 140)
+    ,$Bytes
+}
+
+# Later engines ask for the screen size from several places, and the loader may move the .A32.
+# Each call is pointed at a stub that reports the picture size, and the relocation table is updated to match.
+function Repair-HeLaterWindow([string]$Exe, [byte[]]$Bytes, [int]$Pe, [int]$Optional, $Sections, [int]$SectionTable, [int]$SectionCount) {
+    if ([BitConverter]::ToUInt16($Bytes, $Optional + 70) -band 0x40) { throw 'This game program moves itself in memory, and the window fix cannot follow that.' }
+    $iat = Find-HeMetricsIat $Bytes $Optional $Sections
+    $sites = @(Find-HeLaterMetricsSites $Bytes $iat)
+    if ($sites.Count -lt 1) { throw 'The screen-size call in the game program was not found.' }
+    $size = Find-HePictureSize $Bytes
+    $fileAlign = [BitConverter]::ToUInt32($Bytes, $Optional + 36)
+    $sectionAlign = [BitConverter]::ToUInt32($Bytes, $Optional + 32)
+    $sizeOfHeaders = [BitConverter]::ToUInt32($Bytes, $Optional + 60)
+    $headerAt = $SectionTable + $SectionCount * 40
+    if ($headerAt + 40 -gt $sizeOfHeaders) { throw 'The game program has no room for the window fix.' }
+
+    $stub = [byte[]](
+        0x8B, 0x44, 0x24, 0x04,
+        0x83, 0xF8, 0x00,
+        0x75, 0x08,
+        0xB8, 0, 0, 0, 0,
+        0xC2, 0x04, 0x00,
+        0x83, 0xF8, 0x01,
+        0x75, 0x08,
+        0xB8, 0, 0, 0, 0,
+        0xC2, 0x04, 0x00,
+        0xFF, 0x25, 0, 0, 0, 0
+    )
+    [BitConverter]::GetBytes([uint32]$size.Width).CopyTo($stub, 10)
+    [BitConverter]::GetBytes([uint32]$size.Height).CopyTo($stub, 23)
+    [BitConverter]::GetBytes([uint32]$iat).CopyTo($stub, 32)
+
+    $raw = [uint32]([Math]::Ceiling($Bytes.Length / $fileAlign) * $fileAlign)
+    $rawSize = [uint32]([Math]::Ceiling($stub.Length / $fileAlign) * $fileAlign)
+    $virtualAddress = [uint32]([Math]::Ceiling([BitConverter]::ToUInt32($Bytes, $Optional + 56) / $sectionAlign) * $sectionAlign)
+    $imageBase = [BitConverter]::ToUInt32($Bytes, $Optional + 28)
+    $stubVa = $imageBase + $virtualAddress
+
+    $out = New-Object byte[] ($raw + $rawSize)
+    [Array]::Copy($Bytes, $out, $Bytes.Length)
+    [Array]::Copy($stub, 0, $out, $raw, $stub.Length)
+
+    $nameBytes = [Text.Encoding]::ASCII.GetBytes('.hefix')
+    [Array]::Clear($out, $headerAt, 40)
+    [Array]::Copy($nameBytes, 0, $out, $headerAt, $nameBytes.Length)
+    [BitConverter]::GetBytes([uint32]$stub.Length).CopyTo($out, $headerAt + 8)
+    [BitConverter]::GetBytes([uint32]$virtualAddress).CopyTo($out, $headerAt + 12)
+    [BitConverter]::GetBytes([uint32]$rawSize).CopyTo($out, $headerAt + 16)
+    [BitConverter]::GetBytes([uint32]$raw).CopyTo($out, $headerAt + 20)
+    [BitConverter]::GetBytes([uint32]0x60000020).CopyTo($out, $headerAt + 36)
+    [BitConverter]::GetBytes([uint16]($SectionCount + 1)).CopyTo($out, $Pe + 6)
+    [BitConverter]::GetBytes([uint32]($virtualAddress + $sectionAlign)).CopyTo($out, $Optional + 56)
+
+    $relocs = [System.Collections.Generic.List[uint32]](Get-HeRelocs $Bytes $Optional $Sections)
+    foreach ($site in $sites) {
+        $siteRva = Get-HeRva $Sections $site.Offset
+        if ($site.Kind -eq 'call') {
+            $rel = [int]($stubVa - ($imageBase + $siteRva + 5))
+            $out[$site.Offset] = 0xE8
+            [BitConverter]::GetBytes([int]$rel).CopyTo($out, $site.Offset + 1)
+            $out[$site.Offset + 5] = 0x90
+            [void]$relocs.Remove([uint32]($siteRva + 2))
+        }
+        else {
+            $out[$site.Offset] = 0x68
+            [BitConverter]::GetBytes([uint32]$stubVa).CopyTo($out, $site.Offset + 1)
+            $out[$site.Offset + 5] = $site.Pop
+            [void]$relocs.Remove([uint32]($siteRva + 2))
+            if ($relocs -notcontains [uint32]($siteRva + 1)) { [void]$relocs.Add([uint32]($siteRva + 1)) }
+        }
+    }
+    if ($relocs -notcontains [uint32]($virtualAddress + 32)) { [void]$relocs.Add([uint32]($virtualAddress + 32)) }
+
+    $newSections = @($Sections) + @([pscustomobject]@{
+        Name = '.hefix'; VirtualSize = [uint32]$stub.Length; VirtualAddress = $virtualAddress; RawSize = $rawSize; Raw = $raw
+    })
+    $relocSection = $newSections | Where-Object Name -eq '.reloc'
+    if ($relocSection) { $out = Set-HeRelocs $out $Pe $Optional $newSections $relocs }
+    [IO.File]::WriteAllBytes($Exe, $out)
+}
+
 function Find-HePictureSize([byte[]]$Bytes) {
     $found = @()
     for ($i = 0; $i -le $Bytes.Length - 20; $i++) {
@@ -382,21 +688,27 @@ function Find-HePictureSize([byte[]]$Bytes) {
 function Repair-HeSound([string]$Exe) {
     if (-not (Test-Path -LiteralPath $Exe)) { throw "The game program was not found: $Exe" }
     $bytes = [IO.File]::ReadAllBytes($Exe)
-    $before = [byte[]](0x89, 0x6C, 0x24, 0x10, 0x45, 0x3B, 0xDD)
-    $after = [byte[]](0x90, 0x90, 0x90, 0x90, 0x45, 0x3B, 0xDD)
+    $patterns = @(
+        @{ Before = [byte[]](0x89, 0x6C, 0x24, 0x10, 0x45, 0x3B, 0xDD); After = [byte[]](0x90, 0x90, 0x90, 0x90, 0x45, 0x3B, 0xDD) },
+        @{ Before = [byte[]](0x89, 0x6C, 0x24, 0x58, 0x45, 0x3B, 0xEB); After = [byte[]](0x90, 0x90, 0x90, 0x90, 0x45, 0x3B, 0xEB) }
+    )
     $found = -1
-    $already = -1
-    for ($i = 0; $i -le $bytes.Length - $before.Length; $i++) {
-        $sameBefore = $true; $sameAfter = $true
-        for ($k = 0; $k -lt $before.Length; $k++) {
-            if ($bytes[$i + $k] -ne $before[$k]) { $sameBefore = $false }
-            if ($bytes[$i + $k] -ne $after[$k]) { $sameAfter = $false }
+    $already = $false
+    foreach ($pattern in $patterns) {
+        $before = $pattern.Before
+        $after = $pattern.After
+        for ($i = 0; $i -le $bytes.Length - $before.Length; $i++) {
+            $sameBefore = $true; $sameAfter = $true
+            for ($k = 0; $k -lt $before.Length; $k++) {
+                if ($bytes[$i + $k] -ne $before[$k]) { $sameBefore = $false }
+                if ($bytes[$i + $k] -ne $after[$k]) { $sameAfter = $false }
+            }
+            if ($sameBefore) { if ($found -ge 0) { throw 'The sound device choice was found more than once in the game program.' }; $found = $i }
+            if ($sameAfter) { $already = $true }
         }
-        if ($sameBefore) { if ($found -ge 0) { throw 'The sound device choice was found more than once in the game program.' }; $found = $i }
-        if ($sameAfter) { $already = $i }
     }
     if ($found -lt 0) {
-        if ($already -ge 0) { return }
+        if ($already) { return }
         throw 'This game program does not have the sound device choice this fix knows.'
     }
     for ($k = 0; $k -lt 4; $k++) { $bytes[$found + $k] = 0x90 }
@@ -509,5 +821,78 @@ function Set-HeGamesIni([string]$GameDir, [string]$Project) {
     if ($text -notmatch '(?m)^\[MyComputer\]') { $text = $text.TrimEnd() + "`r`n[MyComputer]`r`nLastSoundCardName=$sound`r`n" }
     elseif ($text -match '(?m)^LastSoundCardName=') { $text = [regex]::Replace($text, '(?m)^LastSoundCardName=.*$', "LastSoundCardName=$sound") }
     else { $text = [regex]::Replace($text, '(?m)^\[MyComputer\]\r?\n', "[MyComputer]`r`nLastSoundCardName=$sound`r`n") }
+    # Later discs ask to copy a few files to the hard drive on first start. Those files already
+    # sit in the installation folder, and the game looks for them there. Record that path so the
+    # copy window does not appear. The game's own installer refuses that folder, because the file
+    # is already there.
+    foreach ($file in @(Get-HeRequiredFiles $GameDir $Project)) {
+        $text = Set-HeIniValue $text $Project $file.Key $file.Source
+    }
     [IO.File]::WriteAllText($path, $text, $ansi)
+}
+
+function Set-HeIniValue([string]$Text, [string]$Section, [string]$Key, [string]$Value) {
+    $line = "$Key=$Value"
+    if ($Text -notmatch "(?m)^\[$([regex]::Escape($Section))\]") { return $Text.TrimEnd() + "`r`n[$Section]`r`n$line`r`n" }
+    if ($Text -match "(?ms)^\[$([regex]::Escape($Section))\].*?(?=^\[|\z)") {
+        $block = $Matches[0]
+        $updated = if ($block -match "(?m)^$([regex]::Escape($Key))=") { [regex]::Replace($block, "(?m)^$([regex]::Escape($Key))=.*$", $line) } else { $block.TrimEnd() + "`r`n$line`r`n" }
+        return $Text.Replace($block, $updated)
+    }
+    $Text
+}
+
+# The first-run check compares the installed file with the copy in the game folder. It opens both
+# without sharing, so the check fails when both paths are the same file. Allow a second read.
+function Repair-HeSameFileCheck([string]$Exe) {
+    if (-not (Test-Path -LiteralPath $Exe)) { throw "The game program was not found: $Exe" }
+    $bytes = [IO.File]::ReadAllBytes($Exe)
+    $found = -1
+    for ($i = 0; $i -le $bytes.Length - 40; $i++) {
+        if ($bytes[$i] -ne 0x83 -or $bytes[$i + 1] -ne 0xEC -or $bytes[$i + 2] -ne 0x10) { continue }
+        if ($bytes[$i + 3] -ne 0x53 -or $bytes[$i + 4] -ne 0x56 -or $bytes[$i + 5] -ne 0x57) { continue }
+        if ($bytes[$i + 8] -ne 0x8B -or $bytes[$i + 9] -ne 0x44 -or $bytes[$i + 10] -ne 0x24 -or $bytes[$i + 11] -ne 0x24) { continue }
+        $share1 = -1; $share2 = -1
+        for ($k = $i; $k -lt $i + 0xB0 -and $k -le $bytes.Length - 7; $k++) {
+            if ($bytes[$k] -eq 0x6A -and $bytes[$k + 2] -eq 0x68 -and $bytes[$k + 3] -eq 0x00 -and $bytes[$k + 4] -eq 0x00 -and $bytes[$k + 5] -eq 0x00 -and $bytes[$k + 6] -eq 0x80) {
+                if ($share1 -lt 0) { $share1 = $k + 1 } elseif ($share2 -lt 0) { $share2 = $k + 1 }
+            }
+        }
+        if ($share1 -ge 0 -and $share2 -ge 0) {
+            if ($found -ge 0) { throw 'The installed-file check was found more than once in the game program.' }
+            $found = $i
+            if ($bytes[$share1] -eq 0x01 -and $bytes[$share2] -eq 0x01) { return }
+            if ($bytes[$share1] -ne 0x00 -or $bytes[$share2] -ne 0x00) { throw 'The installed-file check is not the one this fix changes.' }
+            $bytes[$share1] = 0x01
+            $bytes[$share2] = 0x01
+            [IO.File]::WriteAllBytes($Exe, $bytes)
+            return
+        }
+    }
+    if (Test-HeLaterEngine $bytes) { throw 'The installed-file check was not found in the game program.' }
+}
+
+# The disc INF lists files that must live on the hard drive, such as PuttRace.(b) for DISK2FILE.
+# This tool already copies them into the installation folder.
+function Get-HeRequiredFiles([string]$GameDir, [string]$Project) {
+    $inf = Join-Path $GameDir "$Project.INF"
+    if (-not (Test-Path -LiteralPath $inf)) { return }
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    $lines = [IO.File]::ReadAllLines($inf, $latin)
+    $inRequired = $false
+    $names = @{}
+    $keys = @{}
+    foreach ($line in $lines) {
+        if ($line -match '^\[(.+)\]') { $inRequired = $Matches[1] -eq 'Required'; continue }
+        if (-not $inRequired) { continue }
+        if ($line -match '^PC-Group(\d+)File(\d+)Name=(.+)$') { $names["$($Matches[1]).$($Matches[2])"] = $Matches[3].Trim() }
+        elseif ($line -match '^PC-Group(\d+)File(\d+)Key=(.+)$') { $keys["$($Matches[1]).$($Matches[2])"] = $Matches[3].Trim() }
+    }
+    foreach ($id in $names.Keys) {
+        if (-not $keys[$id]) { continue }
+        $name = $names[$id]
+        $source = Get-ChildItem -LiteralPath $GameDir -File | Where-Object { $_.Name -ieq $name } | Select-Object -First 1
+        if (-not $source) { throw "The required game file '$name' was not found in '$GameDir'." }
+        [pscustomobject]@{ Name = $name; Key = $keys[$id]; Source = $source.FullName }
+    }
 }

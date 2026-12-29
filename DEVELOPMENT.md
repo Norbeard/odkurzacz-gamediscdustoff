@@ -55,12 +55,17 @@ What one Direct3D 8 game showed, for the next game of this kind:
 ### Humongous games from a disc image
 
 - The `.EXE` on the disc is a 16-bit launcher. The game itself is the `.W32`, drawn with WinG. The installer copies that program over the launcher name.
+- Later discs, such as Putt-Putt Enters the Race, keep a loader in the `.W32` and the engine in a `.A32`. Those programs call Windows from many places, and the `.A32` may be moved when it loads, so the window fix follows every screen-size call, including `mov ebp, [GetSystemMetrics]`, and updates the relocation table. Putt-Putt games start with `Smooth-AI`, including this 640 by 480 picture.
+- On a screen that is not 256 colours, the `.A32` opens the Video Warning dialog from the display module before the game starts. The picture does not need that mode, so the warning is skipped.
+- Later engines can switch the monitor to 640 by 480 and leave that mode after the game closes. PLAY puts the desktop back, including after a Magpie start.
 - WinG 1.0 refuses to start unless its files sit in the Windows folder. The copy of `WING32.DLL` in the game folder is changed instead, so the Windows folder is left alone.
 - The game reads `hegames.ini` from the Windows folder. Without administrator rights that write lands in the VirtualStore. Saves go to `C:\hegames`.
+- Later discs list required hard-drive files in the game `.INF`, such as `PuttRace.(b)` for `DISK2FILE`. On first start the game asks to copy them. Its installer refuses the game folder, because that file is already there. The game looks for those files in the installation folder, so the installer writes that path into `hegames.ini`. The first-run check then opens that same file twice and fails unless the program is allowed to read it twice.
+- The window fix rewrites the relocation table of the `.A32`. The relocation section must keep its original virtual size. A smaller size makes Windows refuse to start the program.
 - The installer also repairs the palette read on exit, the window size, and the sound output. Sound follows the speakers Windows is using.
 - On a screen with no palette, changing the game palette does not recolour pixels already drawn. The game redraws only when Windows says the palette changed, and that answer is zero here. PLAY draws the picture again after each palette change. Without that, a planet description in Putt-Putt Goes to the Moon leaves dark patches, and a constellation picture stays faint until its animation draws it again.
 - Some of these games draw each picture pixel as a 2x2 block. Magpie undoes that first, so the look works on the real pixels.
-- A picture no larger than 640 by 400 starts with `Smooth-AI`. A larger picture starts with `AI`.
+- Putt-Putt games start with `Smooth-AI`. Other pictures no larger than 640 by 400 also start with `Smooth-AI`. A larger picture starts with `AI`.
 
 ### Humongous games from Steam
 

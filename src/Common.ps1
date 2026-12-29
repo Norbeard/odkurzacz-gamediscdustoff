@@ -107,9 +107,16 @@ function Get-GamePreset($Config, [string]$GameDir) {
     'Smooth'
 }
 
-# A very small picture, 320 by 200 or the same picture shown at double size, starts with Smooth-AI.
+# Putt-Putt games start with Smooth-AI. Other very small pictures do too.
 # A larger picture keeps the usual first look.
-function Get-SmallPictureLook([int]$Width, [int]$Height) {
+function Test-PuttPuttGame([string]$Name, [string]$Project) {
+    if ($Project -match '^(?i)PUTT') { return $true }
+    if ($Name -match '(?i)putt[\s-]*putt') { return $true }
+    $false
+}
+
+function Get-SmallPictureLook([int]$Width, [int]$Height, [string]$Name, [string]$Project) {
+    if (Test-PuttPuttGame $Name $Project) { return 'SmoothAI' }
     if ($Width -gt 0 -and $Height -gt 0 -and $Width -le 640 -and $Height -le 400) { 'SmoothAI' } else { $looksOf['Magpie'][0] }
 }
 

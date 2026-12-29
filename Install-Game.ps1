@@ -135,14 +135,17 @@ if ($Iso) {
         Copy-Item -LiteralPath $engine.FullName -Destination (Join-Path $gameDir $layout.Exe) -Force
         $cfg.Project = [IO.Path]::GetFileNameWithoutExtension($layout.Exe)
         Repair-WinG32 $gameDir
-        Repair-HePalette (Join-Path $gameDir $layout.Exe)
-        Repair-HeWindow (Join-Path $gameDir $layout.Exe)
-        Repair-HeRefresh (Join-Path $gameDir $layout.Exe)
-        Repair-HeSound (Join-Path $gameDir $layout.Exe)
+        Repair-HeSameFileCheck (Join-Path $gameDir $layout.Exe)
+        $heEngine = Get-HeEnginePath $gameDir $layout.Exe
+        Repair-HePalette $heEngine
+        Repair-HeWindow $heEngine
+        Repair-HeRefresh $heEngine
+        Repair-HeSound $heEngine
+        Repair-HeVideoWarning $heEngine
         Set-HeGamesIni $gameDir $cfg.Project
-        # The window fix already read the size the game shows. A very small picture starts with Smooth-AI.
-        $picture = Find-HePictureSize ([IO.File]::ReadAllBytes((Join-Path $gameDir $layout.Exe)))
-        $cfg.Preset = Get-SmallPictureLook $picture.Width $picture.Height
+        # The window fix already read the size the game shows. Putt-Putt games, and other very small pictures, start with Smooth-AI.
+        $picture = Find-HePictureSize ([IO.File]::ReadAllBytes($heEngine))
+        $cfg.Preset = Get-SmallPictureLook $picture.Width $picture.Height $Name $cfg.Project
     }
     if ($layout.Registry) { $cfg.Registry = @($layout.Registry) }
     if ($layout.Engine -eq 'DreamFactory 5.0') {

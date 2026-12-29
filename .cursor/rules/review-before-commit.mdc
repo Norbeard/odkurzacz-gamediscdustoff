@@ -1,0 +1,23 @@
+---
+description: Review README and the supported-games table before commit or push
+alwaysApply: true
+---
+
+# Review before commit and push
+
+Before any commit or push, review the change. Do not commit or push until this review passes.
+
+## README and supported games
+
+- Read `README.md`, especially the **Supported games** section.
+- If a game was added, fixed, or newly checked, confirm that section was updated to match.
+- A game stays out of the table until it has been checked. After that check, the table must list it.
+- Every row in the supported-games table must have a working link on the game name. A missing link fails the review.
+- The link must point to the page for that game, such as the disc image, abandonware page, or Steam store page.
+- Engine, picture helper, and notes in that row must match what the installer and launcher actually do.
+
+## What to report
+
+- Say whether `README.md` and the supported-games section needed an update, and whether they have it.
+- Name any supported game whose link is missing or wrong.
+- If the review fails, fix the README before commit or push. Do not skip this review.

@@ -2,7 +2,7 @@
   "Images": "Disc images:", "SteamFolder": "Steam folder:", "Browse": "Browse...", "Refresh": "Refresh", "Installed": "INSTALLED", "NotInstalled": "NOT INSTALLED",
   "TabDisc": "Disc images", "TabSteam": "Steam",
   "Look": "Look:", "Disc": "Disc:", "Folder": "Folder:", "Fixes": "Fixes:", "Name": "Name:", "File": "File:", "Steam": "Steam",
-  "AI": "AI (usually best)", "HD": "HD (best)", "SmoothAI": "Smooth-AI", "Smooth": "Smooth", "Sharp": "Sharp", "Soft": "Soft", "Original": "Original",
+  "AI": "AI (usually best)", "AIPlain": "AI", "HD": "HD (best)", "SmoothAI": "Smooth-AI", "SmoothAIBest": "Smooth-AI (best)", "Smooth": "Smooth", "Sharp": "Sharp", "Soft": "Soft", "Original": "Original",
   "DiscFound": "found", "DiscMissing": "not found - choose the folder with the image",
   "FixesApplied": "applied", "FixesNone": "none needed", "FixesOpen": "not applied",
   "CloseOnPlay": "Close this window on play", "Play": "PLAY", "Install": "INSTALL",

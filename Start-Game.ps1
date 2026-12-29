@@ -10,6 +10,7 @@ $mounted = $false
 $magpie = $null
 $pointerSpeed = 0
 $mappedDrives = @()
+$desktopSize = $null
 
 function Write-MagpieConfig($Exe, $WindowClass, $Preset, [switch]$HalfPixels, $Crop, [int]$CaptureMethod = 0, [switch]$AllowScalingMaximized) {
     # scalingType 1 = fit to screen. Effects without it have a fixed factor, so a "fit" step follows them.
@@ -112,7 +113,14 @@ try {
         if ($discRoot) { $discRoot = "${discRoot}:\" }
     }
     if (($cfg.Scaler -eq 'Magpie' -or $cfg.Preset -eq 'AI') -and (Get-Process Magpie -ErrorAction SilentlyContinue)) { throw 'Magpie is already running. Close it first, then start the game again.' }
-    if ($cfg.Engine -eq 'HE (WinG)') { Repair-WinG32 $gameDir; Repair-HePalette $exe; Repair-HeWindow $exe; Repair-HeRefresh $exe; Repair-HeSound $exe; Set-HeGamesIni $gameDir $cfg.Project }
+    if ($cfg.Engine -eq 'HE (WinG)') {
+        Repair-WinG32 $gameDir
+        Repair-HeSameFileCheck $exe
+        $heEngine = Get-HeEnginePath $gameDir $cfg.Exe
+        Repair-HePalette $heEngine; Repair-HeWindow $heEngine; Repair-HeRefresh $heEngine; Repair-HeSound $heEngine
+        Repair-HeVideoWarning $heEngine
+        Set-HeGamesIni $gameDir $cfg.Project
+    }
     # 16-bit Windows programs cannot start on 64-bit Windows. winevdm runs the original program.
     $runner = $exe; $runArgs = $null
     $bits = if ($cfg.Bits) { [int]$cfg.Bits } elseif (Test-Path -LiteralPath $exe) { Get-ExeBits $exe } else { $null }
@@ -147,6 +155,37 @@ try {
     $log = Join-Path $logs 'launcher.log'
     if (Test-Path $log) { Move-Item $log (Join-Path $logs ("launcher-{0:yyyyMMdd-HHmmss}.log" -f (Get-Item $log).LastWriteTime)) -Force }
     $freed = 0
+    # Some games switch the monitor to 640x480 and leave it there. Remember the desktop and put it back.
+    Add-Type -Namespace Dustoff -Name Disp -MemberDefinition @'
+[DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+[DllImport("user32.dll")] static extern int ChangeDisplaySettings(IntPtr mode, int flags);
+[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+public static void Init() { SetProcessDPIAware(); }
+public static string Size() { return GetSystemMetrics(0) + "x" + GetSystemMetrics(1); }
+public static int Restore() { return ChangeDisplaySettings(IntPtr.Zero, 0); }
+delegate bool CB(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] static extern bool EnumWindows(CB c, IntPtr l);
+[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+[DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+struct RECT { public int L, T, R, B; }
+public static void Activate(uint pid) {
+    IntPtr best = IntPtr.Zero; long area = 0;
+    EnumWindows((h, l) => { uint p; RECT r; GetWindowThreadProcessId(h, out p);
+        if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out r)) { long a = (long)(r.R - r.L) * (r.B - r.T); if (a > area) { area = a; best = h; } }
+        return true; }, IntPtr.Zero);
+    if (best == IntPtr.Zero) return;
+    // Windows only lets the process with the latest input change the active window, hence the ALT tap.
+    keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(best); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+}
+public static uint ForegroundPid() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
+'@
+    [Dustoff.Disp]::Init()
+    $desktopSize = [Dustoff.Disp]::Size()
+    $displayRestores = 0
     if ($cfg.Scaler -ne 'Magpie' -or -not $knownClass) {
         $started = Get-Date
         "$(Get-Date -Format s) $Name, $(Get-GameScaler $cfg), preset $(Get-GamePreset $cfg $gameDir)" | Set-Content $log
@@ -171,6 +210,12 @@ try {
             $minHeight = if ($cfg.Engine -eq 'HE (ScummVM)') { 200 } else { 240 }
             while (-not $game.WaitForExit(300) -or [GameWindow]::IsRunning($gameDir, $helperDir)) {
                 if ($game.HasExited) { Start-Sleep -Milliseconds 300 }
+                if ([Dustoff.Disp]::Size() -ne $desktopSize -and $displayRestores -lt 10) {
+                    $changed = [Dustoff.Disp]::Size()
+                    $result = [Dustoff.Disp]::Restore()
+                    $displayRestores++
+                    "$(Get-Date -Format s) game set $changed, restore result $result, now $([Dustoff.Disp]::Size())" | Add-Content $log
+                }
                 # DreamFactory asks to run in a small window. Answer that before Magpie covers the box.
                 if ($dream -and [DreamFactory]::AcceptWindowPrompt($gameDir)) { "$(Get-Date -Format s) answered the 640x480 prompt" | Add-Content $log }
                 $window = [GameWindow]::Find($gameDir, $minHeight, $helperDir)
@@ -263,6 +308,10 @@ try {
                 "$(Get-Date -Format s) window '$($window.Class)' $($window.Width)x$($window.Height) of $(Split-Path $window.Path -Leaf), Magpie started$(if ($half) { ', picture pixels doubled' } elseif ($cfg.Engine -eq 'HE (WinG)' -or $cfg.Engine -eq 'HE (ScummVM)') { ', picture pixels not doubled' })$(if ($bits -eq 16) { ", crop $($window.CropKey)" })$(if ($dream) { ", crop $cropText" })" | Add-Content $log
             }
         }
+        if ([Dustoff.Disp]::Size() -ne $desktopSize) {
+            $result = [Dustoff.Disp]::Restore()
+            "$(Get-Date -Format s) desktop restored, result $result, now $([Dustoff.Disp]::Size())" | Add-Content $log
+        }
         "$(Get-Date -Format s) game closed$(if ($freed) { ", mouse released $freed times" })" | Add-Content $log
         # 1000: a program crashed, 1002: it stopped responding.
         foreach ($e in Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1002; StartTime = $started } -ErrorAction SilentlyContinue) {
@@ -271,38 +320,10 @@ try {
     }
     else {
         # These games switch the monitor to 640x480. Undo that, so the game is a small window that Magpie can enlarge.
-        Add-Type -Namespace Dustoff -Name Disp -MemberDefinition @'
-[DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-[DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-[DllImport("user32.dll")] static extern int ChangeDisplaySettings(IntPtr mode, int flags);
-[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-public static void Init() { SetProcessDPIAware(); }
-public static string Size() { return GetSystemMetrics(0) + "x" + GetSystemMetrics(1); }
-public static int Restore() { return ChangeDisplaySettings(IntPtr.Zero, 0); }
-delegate bool CB(IntPtr h, IntPtr l);
-[DllImport("user32.dll")] static extern bool EnumWindows(CB c, IntPtr l);
-[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-[DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
-[DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-[DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-struct RECT { public int L, T, R, B; }
-public static void Activate(uint pid) {
-    IntPtr best = IntPtr.Zero; long area = 0;
-    EnumWindows((h, l) => { uint p; RECT r; GetWindowThreadProcessId(h, out p);
-        if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out r)) { long a = (long)(r.R - r.L) * (r.B - r.T); if (a > area) { area = a; best = h; } }
-        return true; }, IntPtr.Zero);
-    if (best == IntPtr.Zero) return;
-    // Windows only lets the process with the latest input change the active window, hence the ALT tap.
-    keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(best); keybd_event(0x12, 0, 2, UIntPtr.Zero);
-}
-public static uint ForegroundPid() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
-'@
         Add-Type -ReferencedAssemblies System.Drawing -Path (Join-Path $PSScriptRoot 'src\FadeFix.cs')
         Add-Type -ReferencedAssemblies System.Drawing, System.Core -Path (Join-Path $PSScriptRoot 'src\PopupLog.cs')
         Add-Type -Path (Join-Path $PSScriptRoot 'src\SceneName.cs')
-        [Dustoff.Disp]::Init()
-        $size = [Dustoff.Disp]::Size()
+        $size = $desktopSize
         "$(Get-Date -Format s) $Name, preset $($cfg.Preset), desktop $size" | Set-Content $log
         if ($runArgs) { $game = Start-Process -FilePath $runner -WorkingDirectory $gameDir -ArgumentList $runArgs -PassThru }
         else { $game = Start-Process -FilePath $exe -WorkingDirectory $gameDir -PassThru }
@@ -338,6 +359,7 @@ catch {
     [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $Name)
 }
 finally {
+    if ($desktopSize -and ('Dustoff.Disp' -as [type]) -and [Dustoff.Disp]::Size() -ne $desktopSize) { [void][Dustoff.Disp]::Restore() }
     Stop-Magpie $magpie
     # Magpie lowers the pointer speed while it enlarges the game, and puts it back only if it exits normally.
     if ($pointerSpeed -ge 1 -and $pointerSpeed -le 20 -and (Get-PointerSpeed) -ne $pointerSpeed) { [Dustoff.Pointer]::Set($pointerSpeed) }

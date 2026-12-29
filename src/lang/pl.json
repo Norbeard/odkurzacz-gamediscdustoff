@@ -2,7 +2,7 @@
   "Images": "Obrazy płyt:", "SteamFolder": "Folder Steam:", "Browse": "Wybierz...", "Refresh": "Odśwież", "Installed": "ZAINSTALOWANE", "NotInstalled": "NIEZAINSTALOWANE",
   "TabDisc": "Obrazy płyt", "TabSteam": "Steam",
   "Look": "Wygląd:", "Disc": "Płyta:", "Folder": "Folder:", "Fixes": "Poprawki:", "Name": "Nazwa:", "File": "Plik:", "Steam": "Steam",
-  "AI": "AI (zwykle najlepszy)", "HD": "HD (najlepszy)", "SmoothAI": "Gładki-AI", "Smooth": "Gładki", "Sharp": "Ostry", "Soft": "Miękki", "Original": "Oryginalny",
+  "AI": "AI (zwykle najlepszy)", "AIPlain": "AI", "HD": "HD (najlepszy)", "SmoothAI": "Gładki-AI", "SmoothAIBest": "Gładki-AI (najlepszy)", "Smooth": "Gładki", "Sharp": "Ostry", "Soft": "Miękki", "Original": "Oryginalny",
   "DiscFound": "znaleziona", "DiscMissing": "nie znaleziono - wybierz folder z obrazem",
   "FixesApplied": "zastosowane", "FixesNone": "niepotrzebne", "FixesOpen": "niezastosowane",
   "CloseOnPlay": "Zamknij to okno po uruchomieniu gry", "Play": "GRAJ", "Install": "ZAINSTALUJ",
