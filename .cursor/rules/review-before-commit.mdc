@@ -13,7 +13,7 @@ Before any commit or push, review the change. Do not commit or push until this r
 - If a game was added, fixed, or newly checked, confirm that section was updated to match.
 - A game stays out of the table until it has been checked. After that check, the table must list it.
 - Every row in the supported-games table must have a working link on the game name. A missing link fails the review.
-- The link must point to the page for that game, such as the disc image, abandonware page, or Steam store page.
+- The link must point to a catalogue or store page for that game, such as GRYOnline, MobyGames, Wikipedia, or the Steam store. Do not link to a disc-image download or an abandonware download page.
 - Engine, picture helper, and notes in that row must match what the installer and launcher actually do.
 
 ## What to report
